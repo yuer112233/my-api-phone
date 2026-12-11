@@ -2087,7 +2087,7 @@ function openChatDetail() {
     const bl = document.getElementById('blockCellText'); if (bl) bl.textContent = (c && c.blocked) ? '移出黑名单' : '加入黑名单';
     const memEl = document.getElementById('memText'); if (memEl) memEl.value = (c && c.memory && c.memory.text) || '';
     const rm = document.getElementById('cdRemark'); if (rm) { rm.value = (c && c.remark) || ''; rm.placeholder = c ? c.name : '备注名'; }
-    const pt = document.getElementById('cdPat'); if (pt) { pt.value = (c && c.pat) || ''; pt.placeholder = c ? ('你拍了拍「' + chatDispName(c) + '」') : '双击头像时说的话'; }
+    const pt = document.getElementById('cdPat'); if (pt) { pt.value = (c && c.pat) || ''; pt.placeholder = '的肩膀'; }
     const lk = document.getElementById('cdLook'); if (lk) lk.value = (c && c.look) || '';
     { const a1 = document.getElementById('cdImgSty'), a2 = document.getElementById('cdImgNeg'); if (a1) a1.value = (c && c.imgSty) || ''; if (a2) a2.value = (c && c.imgNeg) || ''; }
     paintChatDetailAv();
@@ -2113,14 +2113,14 @@ on('cdRemark', 'change', (e) => {
 });
 on('cdPat', 'change', (e) => {
     const cs = getChars(), c = cs.find(x => x.id === currentChatCharId); if (!c) return;
-    const v = e.target.value.trim().slice(0, 30); if (v) c.pat = v; else delete c.pat;
+    const v = e.target.value.trim().slice(0, 12); if (v) c.pat = v; else delete c.pat;
     saveChars(cs);
 });
-/* 双击 TA 的头像：拍一拍（文案在「聊天详情 → 拍一拍」里改） */
-function patLine(c) {
+/* 双击聊天里的头像：TA 的头像 →「TA 拍了拍你+后缀」，自己的头像 →「你 拍了拍 TA+后缀」 */
+function patTextOf(c, mine) {
     const nm = chatDispName(c) || 'TA';
-    const txt = String(c.pat || '').trim();
-    return '👋 你拍了拍「' + nm + '」' + (txt ? '：' + txt : '');
+    const sfx = String(c.pat || '').trim() || '的肩膀';
+    return mine ? ('你 拍了拍' + nm + sfx) : (nm + ' 拍了拍你' + sfx);
 }
 function patFloat(text) {
     let el = document.getElementById('patFloat'); if (el) el.remove();
@@ -2131,11 +2131,10 @@ function patFloat(text) {
     document.body.appendChild(el);
     setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { try { el.remove(); } catch (e) { } }, 420); }, 1800);
 }
-function doPat(charId) {
-    const id = charId || currentChatCharId; if (!id) return;
-    if (currentGroupId && !charId) return;
+function doPat(charId, mine) {
+    const id = charId || currentChatCharId; if (!id || currentGroupId) return;
     const c = getChars().find(x => x.id === id); if (!c) return;
-    const line = patLine(c);
+    const line = patTextOf(c, mine);
     const room = document.getElementById('chatRoomApp');
     const inRoom = room && !room.classList.contains('hidden') && String(currentChatCharId) === String(id);
     if (!inRoom) { patFloat(line); return; }
@@ -2143,25 +2142,25 @@ function doPat(charId) {
     const old = document.getElementById('patTip'); if (old) old.remove();
     const el = document.createElement('div');
     el.id = 'patTip';
-    el.style.cssText = 'margin:10px auto 4px;max-width:82%;text-align:center;font-size:12px;color:#8a8a8f;background:rgba(0,0,0,.05);padding:6px 12px;border-radius:12px;line-height:1.5;transition:opacity .4s;word-break:break-word';
+    el.className = 'sys-msg';
+    el.style.cssText = 'transition:opacity .4s';
     el.textContent = line;
     box.appendChild(el);
     box.scrollTop = box.scrollHeight;
-    const av = document.getElementById('chatAvatar');
-    try { if (av && av.animate) av.animate([{ transform: 'rotate(-10deg)' }, { transform: 'rotate(10deg)' }, { transform: 'rotate(0deg)' }], { duration: 420 }); } catch (e) { }
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { try { el.remove(); } catch (e) { } }, 420); }, 2400);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { try { el.remove(); } catch (e) { } }, 420); }, 2600);
 }
-/* 移动端 dblclick 不可靠：用两次点击间隔自己判定 */
+/* 移动端 dblclick 不可靠：用两次点击间隔自己判定；绑在消息列表的头像上（不是顶部头像） */
 function bindPat() {
-    const av = document.getElementById('chatAvatar');
-    if (!av || av._patBound) return;
-    av._patBound = 1;
-    av.style.cursor = 'pointer';
-    av.style.touchAction = 'manipulation';
-    av.addEventListener('click', () => {
+    const box = document.getElementById('chatBox');
+    if (!box || box._patBound) return;
+    box._patBound = 1;
+    box.addEventListener('click', (e) => {
+        const av = e.target.closest('.message .avatar-small');
+        if (!av) return;
+        const mine = !!av.closest('.user-message');
         const now = Date.now();
-        if (now - (av._tapAt || 0) < 420) { av._tapAt = 0; doPat(); }
-        else av._tapAt = now;
+        if (now - (box._tapAt || 0) < 420) { box._tapAt = 0; doPat(null, mine); }
+        else box._tapAt = now;
     });
 }
 try { bindPat(); } catch (e) { }

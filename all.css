@@ -196,7 +196,9 @@ body {
     font-size: 15px; font-family: inherit; outline: none;
     transition: box-shadow .2s, border-color .2s;
 }
-.input-textarea { min-height: 84px; resize: vertical; }
+.input-textarea { min-height: 84px; max-height: 45vh; overflow-y: auto; resize: vertical; -webkit-user-select: text; user-select: text; }
+.card-multi { min-height: 56px; max-height: 28vh; overflow-y: auto; resize: none; }
+.input-area textarea { overflow-y: auto; -webkit-user-select: text; user-select: text; }
 .input-text:focus, .input-textarea:focus { border-color: var(--theme-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-color) 25%, transparent); }
 
 .search-input {
