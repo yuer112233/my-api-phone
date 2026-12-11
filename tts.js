@@ -3,7 +3,7 @@
     'use strict';
     const $ = (id) => document.getElementById(id);
     const esc = (s) => escapeHtml(String(s == null ? '' : s));
-    const DEF = { provider: 'off', autoCall: true, speed: 1, el: { key: '', voice: '', model: 'eleven_multilingual_v2', base: '' }, fish: { key: '', voice: '', model: 's2-pro', base: '' }, mm: { key: '', voice: '', model: 'speech-2.8-hd', base: '', region: 'cn' } };
+    const DEF = { provider: 'off', autoCall: true, speed: 1, el: { key: '', voice: '', model: 'eleven_multilingual_v2', base: '' }, fish: { key: '', voice: '', model: 's2-pro', base: '' }, mm: { key: '', voice: '', model: 'speech-2.8-hd', base: '', region: 'cn', gid: '' } };
     function cfg() { let c = {}; try { c = JSON.parse(store.getItem('ttsCfg') || '{}'); } catch (e) {} return { provider: c.provider || DEF.provider, autoCall: c.autoCall !== false, mute: c.mute === true, autoSave: c.autoSave !== false, speed: c.speed || 1, el: Object.assign({}, DEF.el, c.el), fish: Object.assign({}, DEF.fish, c.fish), mm: Object.assign({}, DEF.mm, c.mm) }; }
     function save(c) { store.setItem('ttsCfg', JSON.stringify(c)); }
     let audio = null, objUrl = null;
@@ -18,24 +18,51 @@
     // MiniMax：把返回的十六进制音频转成二进制
     function hexToBlob(hex, type) { const n = hex.length >> 1, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = parseInt(hex.substr(i * 2, 2), 16); return new Blob([u], { type: type || 'audio/mpeg' }); }
     function mmErr(code, msg) {
-        const hint = code === 1004 ? '（Key 不对，或国内版 / 国际版选错了——两边的 Key 不通用）' : code === 1002 || code === 1039 ? '（请求太频繁，稍等一下再试）' : code === 2013 ? '（参数不对，检查声音 ID 和模型）' : code === 1042 ? '（文字里无效字符太多）' : code === 1008 || code === 1013 ? '（余额不足）' : '';
+        const hint = code === 1004 ? '（Key 不对，或国内版 / 国际版选错了——两边的 Key 不通用）' : code === 1002 || code === 1039 ? '（请求太频繁，稍等一下再试）' : code === 2013 ? '（参数不对，检查声音 ID 和模型）' : code === 1042 ? '（文字里无效字符太多）' : code === 1008 || code === 1013 ? '（余额不足）' : code === 2042 ? '（这个声音 ID 不属于你的账号：克隆音色要用自己账号创建的 voice_id）' : code === 20132 ? '（voice_id 填错了，去「声音克隆」页复制完整的 voice_id）' : '';
         return new Error('MiniMax 返回 ' + code + hint + (msg ? '：' + msg : ''));
+    }
+    // MiniMax 官方域名换过几次：api.minimax.cn（正式）/ api-bj.minimaxi.com（备用）/ api.minimaxi.com（旧）
+    // 旧域名可能返回 200 但内容不是音频，所以按顺序试，拿到音频就返回
+    function mmHosts(p) {
+        const custom = String(p.base || '').trim();
+        if (custom) return [custom.replace(/\/+$/, '').replace(/\/v1\/t2a_v2.*$/, '')];
+        // 国内版 Key 和国际版 Key 不通用：主站失败时顺带试一下另一个站点
+        return p.region === 'intl' ? ['https://api.minimax.io', 'https://api.minimax.cn'] : ['https://api.minimax.cn', 'https://api-bj.minimaxi.com', 'https://api.minimaxi.com', 'https://api.minimax.io'];
     }
     async function fetchMiniMax(text, charId, c) {
         const p = c.mm, voice = voiceFor(c, 'minimax', charId);
         if (!p.key) throw new Error('还没填 MiniMax 的 API Key'); if (!voice) throw new Error('还没填 MiniMax 的声音 ID（voice_id）');
-        const base = (p.base || (p.region === 'intl' ? 'https://api.minimax.io' : 'https://api.minimaxi.com')).replace(/\/+$/, '').replace(/\/v1\/t2a_v2.*$/, '');
+        const model = p.model || 'speech-2.8-hd', gid = String(p.gid || '').trim();
+        const key = p.key.trim().replace(/^Bearer\s+/i, '');
         const sp = Math.max(0.5, Math.min(2, Number(c.speed) || 1));
-        const body = { model: p.model || 'speech-2.8-hd', text, stream: false, language_boost: 'auto', output_format: 'hex', voice_setting: { voice_id: voice, speed: sp, vol: 1, pitch: 0 }, audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 } };
-        let res;
-        try { res = await fetch(base + '/v1/t2a_v2', { method: 'POST', headers: { Authorization: 'Bearer ' + p.key.trim().replace(/^Bearer\s+/i, ''), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-        catch (e) { throw new Error('连不上 MiniMax。可能是网络问题，或该服务不允许网页直接调用——可以在「接口地址」里填你自己的转发地址。'); }
-        let j = null; try { j = await res.json(); } catch (e) { }
-        if (!res.ok && !j) throw new Error('MiniMax 返回 ' + res.status + (res.status === 401 || res.status === 403 ? '（Key 不对或没有权限）' : ''));
-        const br = j && j.base_resp; if (br && br.status_code !== 0) throw mmErr(br.status_code, br.status_msg);
-        if (!res.ok) throw new Error('MiniMax 返回 ' + res.status);
-        const hex = j && j.data && j.data.audio; if (!hex) throw new Error('MiniMax 没有返回音频，检查声音 ID 和模型是否对应');
-        return hexToBlob(hex, 'audio/mpeg');
+        const body = { model, text, stream: false, language_boost: 'auto', output_format: 'hex', voice_setting: { voice_id: voice, speed: sp, vol: 1, pitch: 0 }, audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 } };
+        let netErr = null, why = '', authErr = null;
+        for (const base of mmHosts(p)) {
+            const url = base + '/v1/t2a_v2' + (gid ? '?GroupId=' + encodeURIComponent(gid) : '');
+            let res;
+            try { res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+            catch (e) { netErr = e; continue; }
+            let raw = ''; try { raw = await res.text(); } catch (e) { }
+            let j = null; try { j = JSON.parse(raw); } catch (e) { }
+            if (!j || typeof j !== 'object') {
+                // 拿到了 HTML / 网关错误页：这个域名不能直接调
+                if (!res.ok) throw new Error('MiniMax 返回 ' + res.status + '（' + base + '）');
+                why = '<' + base + '> 返回的不是音频数据（' + String(raw).replace(/\s+/g, ' ').slice(0, 80) + '）';
+                continue;
+            }
+            const br = j.base_resp;
+            if (br && br.status_code !== 0) {
+                if (br.status_code === 1004) { authErr = mmErr(1004, br.status_msg); continue; }   // 换站点再试（国内/国际 Key 不通用）
+                throw mmErr(br.status_code, br.status_msg);
+            }
+            if (!res.ok) throw new Error('MiniMax 返回 ' + res.status + (j.trace_id ? '（trace_id ' + j.trace_id + '）' : ''));
+            const hex = j.data && j.data.audio;
+            if (hex) return hexToBlob(hex, 'audio/mpeg');
+            why = 'HTTP ' + res.status + ' · 模型 ' + model + ' · 音色 ' + voice + ' · 服务器返回：' + String(raw).replace(/\s+/g, ' ').slice(0, 140) + (j.trace_id ? '（trace_id ' + j.trace_id + '）' : '');
+        }
+        if (why) throw new Error('MiniMax 没有返回音频：' + why);
+        if (authErr) throw authErr;
+        throw new Error('连不上 MiniMax。可能是网络问题，或该服务不允许网页直接调用——可以在「接口地址」里填你自己的转发地址。');
     }
     async function fetchAudio(prov, text, charId, c) {
         if (prov === 'minimax') return fetchMiniMax(text, charId, c);
@@ -230,7 +257,7 @@
             + '<label>语音引擎</label><select id="ttsProv" class="input-text"><option value="off">关闭</option><option value="browser">浏览器自带（免费，音色一般）</option><option value="elevenlabs">ElevenLabs</option><option value="fish">Fish Audio</option><option value="minimax">MiniMax</option></select>'
             + '<div id="ttsEl" class="tts-grp"><label>ElevenLabs API Key</label><input id="ttsElKey" type="password" class="input-text" placeholder="xi-api-key" autocomplete="off"><label>默认 Voice ID</label><input id="ttsElVoice" class="input-text" placeholder="在 ElevenLabs 声音库里复制 Voice ID"><label>模型</label><select id="ttsElModel" class="input-text"><option value="eleven_multilingual_v2">eleven_multilingual_v2（多语言，推荐）</option><option value="eleven_flash_v2_5">eleven_flash_v2_5（更快更省）</option><option value="eleven_v3">eleven_v3</option></select><label>接口地址（可选）</label><input id="ttsElBase" class="input-text" placeholder="默认 https://api.elevenlabs.io"></div>'
             + '<div id="ttsFish" class="tts-grp"><label>Fish Audio API Key</label><input id="ttsFishKey" type="password" class="input-text" placeholder="Bearer Key" autocomplete="off"><label>默认声音 ID（reference_id）</label><input id="ttsFishVoice" class="input-text" placeholder="在 Fish Audio 声音页复制模型 ID"><label>模型</label><select id="ttsFishModel" class="input-text"><option value="s2-pro">s2-pro</option><option value="s2.1-pro">s2.1-pro</option><option value="s1">s1</option></select><label>接口地址（可选）</label><input id="ttsFishBase" class="input-text" placeholder="默认 https://api.fish.audio"></div>'
-            + '<div id="ttsMM" class="tts-grp"><label>MiniMax API Key</label><input id="ttsMMKey" type="password" class="input-text" placeholder="MiniMax 的 API Key" autocomplete="off"><label>默认声音 ID（voice_id）</label><input id="ttsMMVoice" class="input-text" placeholder="系统音色或克隆音色的 voice_id"><label>账号所在站点（Key 只在对应站点有效）</label><select id="ttsMMRegion" class="input-text"><option value="cn">国内版（minimaxi.com）</option><option value="intl">国际版（minimax.io）</option></select><label>模型</label><select id="ttsMMModel" class="input-text"><option value="speech-2.8-hd">speech-2.8-hd（音质最好，推荐）</option><option value="speech-2.8-turbo">speech-2.8-turbo（更快更省）</option><option value="speech-2.6-hd">speech-2.6-hd</option><option value="speech-2.6-turbo">speech-2.6-turbo</option><option value="speech-02-hd">speech-02-hd</option><option value="speech-02-turbo">speech-02-turbo</option></select><label>接口地址（可选，填了就不用上面的站点）</label><input id="ttsMMBase" class="input-text" placeholder="默认按站点；用转发服务时填它的地址"></div>'
+            + '<div id="ttsMM" class="tts-grp"><label>MiniMax API Key</label><input id="ttsMMKey" type="password" class="input-text" placeholder="MiniMax 的 API Key" autocomplete="off"><label>默认声音 ID（voice_id）</label><input id="ttsMMVoice" class="input-text" placeholder="系统音色或克隆音色的 voice_id"><label>账号所在站点（Key 只在对应站点有效）</label><select id="ttsMMRegion" class="input-text"><option value="cn">国内版（minimaxi.com）</option><option value="intl">国际版（minimax.io）</option></select><label>模型</label><select id="ttsMMModel" class="input-text"><option value="speech-2.8-hd">speech-2.8-hd（音质最好，推荐）</option><option value="speech-2.8-turbo">speech-2.8-turbo（更快更省）</option><option value="speech-2.6-hd">speech-2.6-hd</option><option value="speech-2.6-turbo">speech-2.6-turbo</option><option value="speech-02-hd">speech-02-hd</option><option value="speech-02-turbo">speech-02-turbo</option></select><label>GroupId（可选）</label><input id="ttsMMGid" class="input-text" placeholder="多数账号不用填；企业版/旧接口需要时填 GroupId"><label>接口地址（可选，填了就不用上面的站点）</label><input id="ttsMMBase" class="input-text" placeholder="默认按站点；用转发服务时填它的地址"></div>'
             + '<label>语速 <b id="ttsSpeedV"></b></label><input id="ttsSpeed" type="range" min="0.8" max="1.3" step="0.05">'
             + '<div class="cell-item" style="padding:10px 0"><span>通话时 TA 开口说话</span><label class="switch"><input id="ttsAutoCall" type="checkbox"><span class="slider"></span></label></div>'
             + '<div id="ttsPerChar" class="tts-grp"><label>给某个角色单独指定声音（可选）</label><select id="ttsChar" class="input-text"><option value="">选择角色…</option>' + chars.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') + '</select><input id="ttsCharVoice" class="input-text" placeholder="这个角色用的声音 ID（跟随上面选的引擎）" style="margin-top:6px"></div>'
@@ -240,11 +267,11 @@
         const set = () => {
             const c = cfg(); $('ttsProv').value = c.provider; $('ttsElKey').value = c.el.key; $('ttsElVoice').value = c.el.voice; $('ttsElModel').value = c.el.model; $('ttsElBase').value = c.el.base;
             $('ttsFishKey').value = c.fish.key; $('ttsFishVoice').value = c.fish.voice; $('ttsFishModel').value = c.fish.model; $('ttsFishBase').value = c.fish.base;
-            $('ttsMMKey').value = c.mm.key; $('ttsMMVoice').value = c.mm.voice; $('ttsMMModel').value = c.mm.model; $('ttsMMRegion').value = c.mm.region === 'intl' ? 'intl' : 'cn'; $('ttsMMBase').value = c.mm.base;
+            $('ttsMMKey').value = c.mm.key; $('ttsMMVoice').value = c.mm.voice; $('ttsMMModel').value = c.mm.model; $('ttsMMRegion').value = c.mm.region === 'intl' ? 'intl' : 'cn'; $('ttsMMGid').value = c.mm.gid || ''; $('ttsMMBase').value = c.mm.base;
             $('ttsSpeed').value = c.speed; $('ttsSpeedV').textContent = c.speed + 'x'; $('ttsAutoCall').checked = c.autoCall; $('ttsMute').checked = c.mute; vis();
         };
         const vis = () => { const p = $('ttsProv').value; $('ttsEl').style.display = p === 'elevenlabs' ? '' : 'none'; $('ttsFish').style.display = p === 'fish' ? '' : 'none'; $('ttsMM').style.display = p === 'minimax' ? '' : 'none'; $('ttsPerChar').style.display = isCustom(p) ? '' : 'none'; };
-        const read = () => ({ provider: $('ttsProv').value, autoCall: $('ttsAutoCall').checked, mute: $('ttsMute').checked, autoSave: $('ttsAutoSave') ? $('ttsAutoSave').checked : cfg().autoSave, speed: +$('ttsSpeed').value || 1, el: { key: $('ttsElKey').value.trim(), voice: $('ttsElVoice').value.trim(), model: $('ttsElModel').value, base: $('ttsElBase').value.trim() }, fish: { key: $('ttsFishKey').value.trim(), voice: $('ttsFishVoice').value.trim(), model: $('ttsFishModel').value, base: $('ttsFishBase').value.trim() }, mm: { key: $('ttsMMKey').value.trim(), voice: $('ttsMMVoice').value.trim(), model: $('ttsMMModel').value, region: $('ttsMMRegion').value, base: $('ttsMMBase').value.trim() } });
+        const read = () => ({ provider: $('ttsProv').value, autoCall: $('ttsAutoCall').checked, mute: $('ttsMute').checked, autoSave: $('ttsAutoSave') ? $('ttsAutoSave').checked : cfg().autoSave, speed: +$('ttsSpeed').value || 1, el: { key: $('ttsElKey').value.trim(), voice: $('ttsElVoice').value.trim(), model: $('ttsElModel').value, base: $('ttsElBase').value.trim() }, fish: { key: $('ttsFishKey').value.trim(), voice: $('ttsFishVoice').value.trim(), model: $('ttsFishModel').value, base: $('ttsFishBase').value.trim() }, mm: { key: $('ttsMMKey').value.trim(), voice: $('ttsMMVoice').value.trim(), model: $('ttsMMModel').value, region: $('ttsMMRegion').value, gid: $('ttsMMGid').value.trim(), base: $('ttsMMBase').value.trim() } });
         $('ttsProv').onchange = vis; $('ttsSpeed').oninput = () => { $('ttsSpeedV').textContent = $('ttsSpeed').value + 'x'; };
         $('ttsChar').onchange = () => { const ch = getChar($('ttsChar').value), p = $('ttsProv').value === 'fish' ? 'fish' : $('ttsProv').value === 'minimax' ? 'minimax' : 'elevenlabs'; $('ttsCharVoice').value = (ch && ch.voiceId && ch.voiceId[p]) || ''; };
         $('ttsSave').onclick = () => {

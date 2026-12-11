@@ -57,7 +57,7 @@ Object.defineProperty(window, '_about', { configurable: true, get: function () {
 
 /* ── 通话设置（localStorage: ibcallCfg） ── */
 let _callS = null;
-function _callDef() { return { id: 'callSettings', on: true, tts: 'sys', sysVoice: '', rate: 1, vol: 1, bargein: true, ep: '', key: '', model: '', voice: '', provider: 'oai', gid: '', lang: '', perApi: {}, hb: false, hbSec: 45, vidQ: 'm', vidSee: 'turn', vidGift: true, vidSnap: true, vidTts: '', vidFace: 'user', vision: true }; }
+function _callDef() { return { id: 'callSettings', on: true, voiceFrom: 'chat', tts: 'sys', sysVoice: '', rate: 1, vol: 1, bargein: true, ep: '', key: '', model: '', voice: '', provider: 'oai', gid: '', lang: '', perApi: {}, hb: false, hbSec: 45, vidQ: 'm', vidSee: 'turn', vidGift: true, vidSnap: true, vidTts: '', vidFace: 'user', vision: true }; }
 async function loadCALL(force) {
   if (_callS && !force) return _callS;
   let r = null; try { r = JSON.parse(store.getItem('ibcallCfg') || 'null'); } catch (e) { r = null; }
@@ -69,10 +69,39 @@ async function saveCALL() {
   if (!_callS) return;
   try { store.setItem('ibcallCfg', JSON.stringify(_callS)); } catch (e) { try { ibToast('通话设置没能保存'); } catch (e2) { } }
 }
+/* 通话声音：默认沿用「设置 → 聊天 → 语音」里的 TTS 配置（ttsCfg），
+   不再在通话卡片里重复填一遍 Key / 模型 / 音色 */
+function _ttsChatCfg() { try { return JSON.parse(store.getItem('ttsCfg') || '{}') || {}; } catch (e) { return {}; } }
+function _voiceFromChat(fid) {
+  var t = _ttsChatCfg(), prov = t.provider;
+  var slot = prov === 'minimax' ? 'mm' : prov === 'fish' ? 'fish' : prov === 'elevenlabs' ? 'el' : '';
+  if (!slot) return null;
+  var p = t[slot] || {};
+  if (!String(p.key || '').trim()) return null;
+  var ch = fid ? getChar(fid) : null;
+  var v = (ch && ch.voiceId && ch.voiceId[prov]) || p.voice || '';
+  if (!String(v || '').trim()) return null;
+  return {
+    provider: prov === 'minimax' ? 'mm' : prov === 'fish' ? 'fish' : 'el',
+    key: String(p.key).trim(),
+    ep: String(p.base || '').trim() || (prov === 'minimax' ? (p.region === 'intl' ? 'https://api.minimax.io' : 'https://api.minimax.cn') : ''),
+    model: String(p.model || '').trim(), voice: String(v).trim(),
+    rate: Math.max(0.5, Math.min(2, parseFloat(t.speed) || 1))
+  };
+}
 function _callEffMerge(cs, fid) {
   cs = cs || {};
   var p = fid && cs.perApi && cs.perApi[fid];
-  var base = (!p || !p.use) ? Object.assign({}, cs) : Object.assign({}, cs, { tts: (p.tts === 'cloud' || p.tts === 'off') ? p.tts : 'sys', sysVoice: String(p.sysVoice || ''), provider: /^(el|mm|az|ali|doubao)$/.test(p.provider) ? p.provider : 'oai', ep: String(p.ep || ''), key: String(p.key || ''), gid: String(p.gid || ''), model: String(p.model || ''), voice: String(p.voice || ''), rate: Math.max(0.5, Math.min(2, parseFloat(p.rate) || 1)), lang: (p.lang && { en: 1, ja: 1, ko: 1 }[p.lang]) ? p.lang : '', vol: (p.vol != null && p.vol !== '') ? p.vol : cs.vol });
+  var base = (!p || !p.use) ? Object.assign({}, cs) : Object.assign({}, cs, { tts: (p.tts === 'cloud' || p.tts === 'off') ? p.tts : 'sys', sysVoice: String(p.sysVoice || ''), provider: /^(el|mm|az|ali|doubao|fish)$/.test(p.provider) ? p.provider : 'oai', ep: String(p.ep || ''), key: String(p.key || ''), gid: String(p.gid || ''), model: String(p.model || ''), voice: String(p.voice || ''), rate: Math.max(0.5, Math.min(2, parseFloat(p.rate) || 1)), lang: (p.lang && { en: 1, ja: 1, ko: 1 }[p.lang]) ? p.lang : '', vol: (p.vol != null && p.vol !== '') ? p.vol : cs.vol });
+  /* 声音来源：chat＝沿用「语音」设置；sys＝系统语音；off＝只字幕 */
+  var vf = base.voiceFrom || 'chat';
+  if (vf === 'off') { base.tts = 'off'; }
+  else if (vf === 'sys') { base.tts = 'sys'; }
+  else {
+    var cv = _voiceFromChat(fid);
+    if (cv) { base.provider = cv.provider; base.key = cv.key; base.ep = cv.ep; base.model = cv.model; base.voice = cv.voice; base.rate = cv.rate; base.tts = 'cloud'; }
+    else { base.tts = 'sys'; }
+  }
   base.vol = Math.max(0.1, Math.min(1, parseFloat(base.vol) || 1));
   base.vbOn = !!(p && p.vbOn);
   base.vbLang = (p && p.vbLang && { en: 1, ja: 1, ko: 1 }[p.vbLang]) ? p.vbLang : '';
@@ -91,14 +120,20 @@ function ibAsrReady() { var c = ibCallCfg(); return !!(String(c.asrEp || '').tri
 async function ibLoadAsr() { }
 async function vtTranscribeX(blob, mime) {
   var c = ibCallCfg(), url = ibAsrUrl(c.asrEp), key = String(c.asrKey || '').trim();
-  if (!url || !key) throw new Error('还没配置语音识别接口（设置 → 通话）');
+  if (!url || !key) throw new Error('还没配置语音识别接口（设置 → 聊天 → 通话）');
+  /* 硅基流动只有 SenseVoiceSmall / TeleSpeechASR，whisper-1 必然失败：自动纠正 */
+  var model = String(c.asrModel || '').trim();
+  if (/siliconflow/i.test(url)) { if (!/^(FunAudioLLM\/SenseVoiceSmall|TeleAI\/TeleSpeechASR)$/.test(model)) model = 'FunAudioLLM/SenseVoiceSmall'; }
+  if (!model) model = 'whisper-1';
   var fd = new FormData();
   fd.append('file', blob, 'voice.' + (/wav/i.test(mime || '') ? 'wav' : 'webm'));
-  fd.append('model', String(c.asrModel || 'whisper-1').trim() || 'whisper-1');
+  fd.append('model', model);
   var r = await fetch(url, { method: 'POST', headers: { 'Authorization': 'Bearer ' + key }, body: fd });
-  if (!r.ok) { var t = ''; try { t = await r.text(); } catch (e) { } throw new Error('识别失败 HTTP ' + r.status + (t ? ' · ' + t.slice(0, 90) : '')); }
-  var j = null; try { j = await r.json(); } catch (e) { }
-  return { text: String((j && (j.text || (j.data && j.data.text))) || '').trim() };
+  var raw = ''; try { raw = await r.text(); } catch (e) { }
+  if (!r.ok) throw new Error('识别失败 HTTP ' + r.status + (raw ? ' · ' + raw.slice(0, 90) : ''));
+  var j = null; try { j = JSON.parse(raw); } catch (e) { }
+  if (!j || typeof j !== 'object') throw new Error('识别接口返回的不是 JSON（' + String(raw).replace(/\s+/g, ' ').slice(0, 90) + '）');
+  return { text: String(j.text || (j.data && j.data.text) || '').trim() };
 }
 
 /* ── 礼物目录（emoji 版；不搬 IB 的大体积内联图） ── */
@@ -542,7 +577,7 @@ async function openCall(opts){
   }
   if(!c){ibToast('先打开一个对话再拨打');return}
   const cs=await loadCALL();
-  if(cs.on===false){ibToast('语音通话已关闭（API 页 → 多模态 → 通话设置 可重新开启）');return}
+  if(cs.on===false){ibToast('语音通话已关闭（设置 → 聊天 → 通话 可重新开启）');return}
   if(wantVid&&!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){ibToast(window.isSecureContext?'这台环境没有摄像头通道——想聊就从菜单拨语音通话':'非 HTTPS 环境开不了摄像头——想聊就从菜单拨语音通话');return}
   await ibLoadAsr();
   asrOff=!ibAsrReady();
@@ -899,10 +934,16 @@ async function cloudFetchTTS(s,cs,signal){if(window._ibSingTTS){var _sgA=await w
     if(!/\/v\d+$/i.test(base))base+='/v1';
     const u=base+'/text-to-speech/'+encodeURIComponent(cs.voice)+'?output_format=mp3_44100_128';
     res=await fetch(u,{method:'POST',headers:{'xi-api-key':cs.key,'Content-Type':'application/json'},body:JSON.stringify((function(){var _md=String(cs.model||'eleven_multilingual_v2'),_g=window._ibElGenM?window._ibElGenM(_md):(/v3/i.test(_md)?3:2),_tg=(_tone&&_tone.el)?(_g>=4?String((_tone.el.t4!=null?_tone.el.t4:_tone.el.tag)||''):(_g===3?String(_tone.el.tag||''):'')):'',_tx=window._ibReactElM?window._ibReactElM(s,_g):s;return Object.assign({text:(_tg?_tg+' ':'')+_tx,model_id:_md},(_tone&&_tone.el&&_g<3)?{voice_settings:{stability:_tone.el.stab,similarity_boost:0.75,style:_tone.el.style,use_speaker_boost:true}}:{})})()),signal:signal});
+  }else if(prov==='fish'){
+    if(!cs.key)throw new Error('未配置 Fish Audio Key（在上方「语音」里填）');
+    if(!cs.voice)throw new Error('Fish Audio 需在上方「语音」填声音 ID（reference_id）');
+    let base=String(cs.ep||'').trim().replace(/\/+$/,'')||'https://api.fish.audio';
+    if(!/\/v\d+$/i.test(base))base+='/v1';
+    res=await fetch(base+'/tts',{method:'POST',headers:{'Authorization':'Bearer '+cs.key,'Content-Type':'application/json',model:(cs.model||'s2-pro')},body:JSON.stringify({text:s,reference_id:cs.voice,format:'mp3',mp3_bitrate:128}),signal:signal});
   }else if(prov==='mm'){
     if(!cs.key)throw new Error('未配置 MiniMax Key');
     
-    let base=String(cs.ep||'').trim().replace(/\/+$/,'')||'https://api.minimax.chat';
+    let base=String(cs.ep||'').trim().replace(/\/+$/,'')||'https://api.minimax.cn';
     if(!/\/v\d+$/i.test(base))base+='/v1';
     const rr0=Math.max(0.5,Math.min(2,parseFloat(cs.rate)||1));
     res=await fetch(base+'/t2a_v2'+(cs.gid?('?GroupId='+encodeURIComponent(cs.gid)):''),{method:'POST',headers:{'Authorization':'Bearer '+cs.key,'Content-Type':'application/json'},body:JSON.stringify({model:(cs.model||'speech-02-turbo'),text:s,stream:false,voice_setting:Object.assign({voice_id:(cs.voice||'female-shaonv'),speed:rr0},(_tone&&_tone.mm)?{emotion:_tone.mm}:{}),audio_setting:{format:'mp3',sample_rate:32000}}),signal:signal});
@@ -959,8 +1000,9 @@ async function cloudFetchTTS(s,cs,signal){if(window._ibSingTTS){var _sgA=await w
   if(prov==='mm'){
     const raw=await res.text();
     let j=null;try{j=JSON.parse(raw)}catch(e){}
+    if(!j||typeof j!=='object')throw new Error('MiniMax 返回的不是音频数据（接口地址可能不对：'+base+'）');
     const hx=j&&j.data&&j.data.audio;
-    if(!hx)throw new Error('MiniMax 未返回音频'+((j&&j.base_resp&&j.base_resp.status_msg)?('：'+String(j.base_resp.status_msg).slice(0,60)):''));
+    if(!hx)throw new Error('MiniMax 未返回音频'+((j&&j.base_resp&&j.base_resp.status_msg)?('：'+String(j.base_resp.status_msg).slice(0,60)):'')+(j&&j.trace_id?('（trace_id '+j.trace_id+'）'):''));
     let ab=_ibcHexToBuf(hx);
     if(!ab||ab.byteLength<200){try{const bs=atob(String(hx).replace(/\s+/g,''));const u8=new Uint8Array(bs.length);for(let i2=0;i2<bs.length;i2++)u8[i2]=bs.charCodeAt(i2);ab=u8.buffer}catch(e){}}
     if(!ab||ab.byteLength<200)throw new Error('MiniMax 音频解码失败');
@@ -1563,7 +1605,7 @@ async function endCall(reason){
 }
 /* ── 试听（设置页「试听一句」）：走当前音色设置，独立于通话 ── */
 async function testSpeak(ov){/* 手机端：#2 可传入一套合并后的配置试听（每 API 行的「试听这套配置」用） */
-  const cs=ov||await loadCALL(true);
+  const cs=_callEffMerge(ov||await loadCALL(true),(cfg&&cfg.id)||window.__ibcCallCharId||(typeof getActiveCharId==='function'?getActiveCharId():''));
   const s='你好，这是语音通话的试听，一切正常。';
   if(cs.tts==='off'){ibToast('当前选择「仅字幕」，通话中不发声');return}
   if(cs.tts==='cloud'){
@@ -1624,20 +1666,15 @@ window.startCall = function (type) { startIBCall(type === 'video'); };
     box.innerHTML = ''
       + '<p class="section-title">通话（语音 / 视频）</p><div class="tts-card">'
       + '<div class="cell-item" style="padding:10px 0"><span>启用通话</span><label class="switch"><input id="ibcOn" type="checkbox"><span class="slider"></span></label></div>'
-      + '<label>TA 的声音</label><select id="ibcTts" class="input-text"><option value="sys">系统语音（免费）</option><option value="cloud">云端音色（自己填 Key）</option><option value="off">只显示字幕，不出声</option></select>'
-      + '<div id="ibcCloud" style="margin-top:8px">'
-      + '<label>云端服务商</label><select id="ibcProv" class="input-text"><option value="oai">OpenAI 兼容（/audio/speech）</option><option value="el">ElevenLabs</option><option value="mm">MiniMax</option><option value="az">Azure</option><option value="doubao">豆包（火山）</option><option value="ali">阿里云百炼</option></select>'
-      + '<label>接口地址 Endpoint</label><input id="ibcEp" class="input-text" placeholder="留空用官方地址；也可填自己的转发">'
-      + '<label>Key</label><input id="ibcKey" class="input-text" placeholder="云端音色的 API Key">'
-      + '<label>模型 / 音色 / GroupId</label><div style="display:flex;gap:6px"><input id="ibcModel" class="input-text" placeholder="模型"><input id="ibcVoice" class="input-text" placeholder="音色"><input id="ibcGid" class="input-text" placeholder="GroupId"></div>'
-      + '<label>语速 <b id="ibcRateV"></b></label><input id="ibcRate" type="range" min="0.5" max="2" step="0.05">'
-      + '<label>音量 <b id="ibcVolV"></b></label><input id="ibcVol" type="range" min="0.1" max="1" step="0.05">'
-      + '</div>'
+      + '<label>TA 的声音</label><select id="ibcVoiceFrom" class="input-text"><option value="chat">跟随「语音」里的设置（推荐）</option><option value="sys">系统语音（免费）</option><option value="off">只显示字幕，不出声</option></select>'
+      + '<p class="hint-line" id="ibcVoiceInfo"></p>'
+      + '<label>通话音量 <b id="ibcVolV"></b></label><input id="ibcVol" type="range" min="0.1" max="1" step="0.05">'
       + '<p class="section-title" style="margin-top:14px">语音识别（你说的话转文字）</p>'
-      + '<label>识别接口地址</label><input id="ibcAsrEp" class="input-text" placeholder="例如 https://api.openai.com/v1/audio/transcriptions">'
+      + '<label>识别接口地址</label><input id="ibcAsrEp" class="input-text" placeholder="例如 https://api.siliconflow.cn/v1 或 https://api.openai.com/v1">'
       + '<label>识别 Key</label><input id="ibcAsrKey" class="input-text" placeholder="OpenAI 兼容的 Key">'
-      + '<label>识别模型</label><input id="ibcAsrModel" class="input-text" placeholder="whisper-1 / gpt-4o-mini-transcribe">'
-      + '<p class="hint-line">留空也能用：通话会进入「打字模式」，TA 照常出声回你。</p>'
+      + '<label>识别模型</label><select id="ibcAsrModelSel" class="input-text"><option value="FunAudioLLM/SenseVoiceSmall">FunAudioLLM/SenseVoiceSmall（硅基流动，中文最稳）</option><option value="whisper-1">whisper-1（OpenAI）</option><option value="gpt-4o-mini-transcribe">gpt-4o-mini-transcribe（OpenAI）</option><option value="TeleAI/TeleSpeechASR">TeleAI/TeleSpeechASR（硅基流动）</option><option value="__custom">自定义…</option></select>'
+      + '<input id="ibcAsrModel" class="input-text" placeholder="填模型名" style="display:none">'
+      + '<p class="hint-line">硅基流动只支持 SenseVoiceSmall / TeleSpeechASR；whisper-1 是 OpenAI 的模型，填在硅基流动会识别失败。<br>留空也能用：通话会进入「打字模式」，TA 照常出声回你。</p>'
       + '<div class="cell-item" style="padding:8px 0"><span>TA 能接收画面（视觉模型）</span><label class="switch"><input id="ibcVision" type="checkbox"><span class="slider"></span></label></div>'
       + '<div class="cell-item" style="padding:8px 0"><span>语音打断（TA 说话时你开口就停）</span><label class="switch"><input id="ibcBarge" type="checkbox"><span class="slider"></span></label></div>'
       + '<div class="cell-item" style="padding:8px 0"><span>TA 会主动接话（通话心跳）</span><label class="switch"><input id="ibcHb" type="checkbox"><span class="slider"></span></label></div>'
@@ -1651,33 +1688,45 @@ window.startCall = function (type) { startIBCall(type === 'video'); };
       + '<p class="hint-line" id="ibcMsg"></p></div>';
     area.insertBefore(box, area.firstChild);
     function cfg() { return ibCallCfg(); }
+    var ASR_KNOWN = ['FunAudioLLM/SenseVoiceSmall', 'whisper-1', 'gpt-4o-mini-transcribe', 'TeleAI/TeleSpeechASR'];
+    function guessAsr(ep) { return /siliconflow/i.test(String(ep || '')) ? 'FunAudioLLM/SenseVoiceSmall' : 'whisper-1'; }
+    function voiceInfo() {
+      var t = _ttsChatCfg(), prov = t.provider || 'off';
+      var nm = prov === 'minimax' ? 'MiniMax' : prov === 'fish' ? 'Fish Audio' : prov === 'elevenlabs' ? 'ElevenLabs' : prov === 'browser' ? '浏览器自带' : '关闭';
+      if (prov === 'off' || prov === 'browser') return '当前「语音」是「' + nm + '」→ 通话会用系统语音。要换声音，去上方「语音（让 TA 开口说话）」。';
+      var slot = prov === 'minimax' ? 'mm' : prov === 'fish' ? 'fish' : 'el', p = t[slot] || {};
+      if (!p.key) return '「语音」里还没填 ' + nm + ' 的 Key → 通话会用系统语音。';
+      return '与「语音」共用：' + nm + ' · ' + (p.model || '默认模型') + ' · ' + (p.voice || '未填声音 ID') + '。要改声音请到上方「语音」卡片。';
+    }
+    function setAsrModel(v) {
+      v = String(v || '');
+      if (ASR_KNOWN.indexOf(v) >= 0) { $s('ibcAsrModelSel').value = v; $s('ibcAsrModel').value = ''; $s('ibcAsrModel').style.display = 'none'; }
+      else { $s('ibcAsrModelSel').value = '__custom'; $s('ibcAsrModel').value = v; $s('ibcAsrModel').style.display = ''; }
+    }
+    function getAsrModel() {
+      return ($s('ibcAsrModelSel').value === '__custom' ? $s('ibcAsrModel').value.trim() : $s('ibcAsrModelSel').value) || guessAsr($s('ibcAsrEp').value);
+    }
     function fill() {
       var c = cfg();
-      $s('ibcOn').checked = c.on !== false; $s('ibcTts').value = c.tts || 'sys';
-      $s('ibcProv').value = c.provider || 'oai'; $s('ibcEp').value = c.ep || ''; $s('ibcKey').value = c.key || '';
-      $s('ibcModel').value = c.model || ''; $s('ibcVoice').value = c.voice || ''; $s('ibcGid').value = c.gid || '';
-      $s('ibcRate').value = c.rate || 1; $s('ibcVol').value = c.vol || 1;
-      $s('ibcRateV').textContent = (c.rate || 1) + 'x'; $s('ibcVolV').textContent = Math.round((c.vol || 1) * 100) + '%';
-      $s('ibcAsrEp').value = c.asrEp || ''; $s('ibcAsrKey').value = c.asrKey || ''; $s('ibcAsrModel').value = c.asrModel || 'whisper-1';
+      $s('ibcOn').checked = c.on !== false;
+      $s('ibcVoiceFrom').value = c.voiceFrom || 'chat';
+      $s('ibcVol').value = c.vol || 1; $s('ibcVolV').textContent = Math.round((c.vol || 1) * 100) + '%';
+      $s('ibcVoiceInfo').textContent = voiceInfo();
+      $s('ibcAsrEp').value = c.asrEp || ''; $s('ibcAsrKey').value = c.asrKey || '';
+      setAsrModel(c.asrModel || guessAsr(c.asrEp || ''));
       $s('ibcVision').checked = c.vision !== false; $s('ibcBarge').checked = c.bargein !== false;
       $s('ibcHb').checked = c.hb === true; $s('ibcHbSec').value = c.hbSec || 45;
       $s('ibcVidQ').value = c.vidQ || 'm'; $s('ibcVidSee').value = c.vidSee || 'turn';
       $s('ibcVidSnap').checked = c.vidSnap !== false; $s('ibcVidGift').checked = c.vidGift !== false;
-      vis();
     }
-    function vis() {
-      var t = $s('ibcTts').value; $s('ibcCloud').style.display = t === 'cloud' ? '' : 'none';
-    }
-    $s('ibcTts').onchange = vis;
-    $s('ibcRate').oninput = function () { $s('ibcRateV').textContent = $s('ibcRate').value + 'x'; };
+    $s('ibcVoiceFrom').onchange = function () { $s('ibcVoiceInfo').textContent = voiceInfo(); };
     $s('ibcVol').oninput = function () { $s('ibcVolV').textContent = Math.round($s('ibcVol').value * 100) + '%'; };
+    $s('ibcAsrModelSel').onchange = function () { $s('ibcAsrModel').style.display = $s('ibcAsrModelSel').value === '__custom' ? '' : 'none'; };
+    $s('ibcAsrEp').onchange = function () { if ($s('ibcAsrModelSel').value !== '__custom') setAsrModel(guessAsr($s('ibcAsrEp').value)); };
     $s('ibcSave').onclick = async function () {
       var c = Object.assign({}, cfg(), {
-        on: $s('ibcOn').checked, tts: $s('ibcTts').value, provider: $s('ibcProv').value,
-        ep: $s('ibcEp').value.trim(), key: $s('ibcKey').value.trim(), model: $s('ibcModel').value.trim(),
-        voice: $s('ibcVoice').value.trim(), gid: $s('ibcGid').value.trim(),
-        rate: parseFloat($s('ibcRate').value) || 1, vol: parseFloat($s('ibcVol').value) || 1,
-        asrEp: $s('ibcAsrEp').value.trim(), asrKey: $s('ibcAsrKey').value.trim(), asrModel: $s('ibcAsrModel').value.trim() || 'whisper-1',
+        on: $s('ibcOn').checked, voiceFrom: $s('ibcVoiceFrom').value, vol: parseFloat($s('ibcVol').value) || 1,
+        asrEp: $s('ibcAsrEp').value.trim(), asrKey: $s('ibcAsrKey').value.trim(), asrModel: getAsrModel(),
         vision: $s('ibcVision').checked, bargein: $s('ibcBarge').checked,
         hb: $s('ibcHb').checked, hbSec: Math.max(20, Math.min(600, parseInt($s('ibcHbSec').value, 10) || 45)),
         vidQ: $s('ibcVidQ').value, vidSee: $s('ibcVidSee').value,
