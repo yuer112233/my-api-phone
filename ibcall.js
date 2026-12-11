@@ -923,7 +923,26 @@ function ttsUrl(ep){
   if(!/\/v\d+[a-z]*$/i.test(u))u+='/v1';
   return u+'/audio/speech';
 }
-async function cloudFetchTTS(s,cs,signal){if(window._ibSingTTS){var _sgA=await window._ibSingTTS(s,cs,signal);if(_sgA)return _sgA}/* 手机端 v712：带【唱】的那条另走拼接那条路（见语气包 _ibSingTTS） */
+function ibNativeHttp(){try{var C=window.Capacitor;return (C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.CapacitorHttp)||null}catch(e){return null}}
+/* 手机 APK / WebView 容器可能把跨域请求拦成本地首页；有原生 HTTP 时改走原生 */
+async function ibFetchTextPost(url,headers,bodyObj,signal){
+  var H=ibNativeHttp();
+  async function viaNative(){
+    var n=await H.request({url:url,method:'POST',headers:headers,data:bodyObj,connectTimeout:22000,readTimeout:22000});
+    var d=n.data;return {ok:n.status>=200&&n.status<300,status:n.status,text:(typeof d==='string'?d:JSON.stringify(d))};
+  }
+  try{
+    var r=await fetch(url,{method:'POST',headers:headers,body:JSON.stringify(bodyObj),signal:signal});
+    var t=await r.text();
+    if(H&&typeof H.request==='function'&&!/^\s*[{[]/.test(t))return await viaNative();/* 拿到的不是 JSON（被拦成网页）→ 走原生 */
+    return {ok:r.ok,status:r.status,text:t};
+  }catch(e){
+    if(H&&typeof H.request==='function')return await viaNative();
+    throw e;
+  }
+}
+async function cloudFetchTTS(s,cs,signal){
+  if(window._ibSingTTS){var _sgA=await window._ibSingTTS(s,cs,signal);if(_sgA)return _sgA}/* 手机端 v712：带【唱】的那条另走拼接那条路（见语气包 _ibSingTTS） */
   const prov=(cs&&cs.provider)||'oai';
   var _tn='';try{var _tm9=String(s||'').match(/^\s*【语气[:：]\s*([^】]{1,6})】\s*/);if(_tm9){_tn=_tm9[1].trim();s=String(s).slice(_tm9[0].length)}else if(window._ibToneHint){_tn=String(window._ibToneHint)}}catch(e){}try{window._ibToneHint=''}catch(e){}var _tone=(typeof window._ibToneMap==='function')?window._ibToneMap(_tn):null;/* 语气：标签只到这里，剥掉再按引擎映射 */if(prov!=='el'){try{if(window._ibReactStripM)s=window._ibReactStripM(s)}catch(e){}}/* 手机端 v712 同步：句中声音只有 ElevenLabs v3 / v4 认，别家剥掉免得念出来 */
   let res;
@@ -946,7 +965,18 @@ async function cloudFetchTTS(s,cs,signal){if(window._ibSingTTS){var _sgA=await w
     let base=String(cs.ep||'').trim().replace(/\/+$/,'')||'https://api.minimax.cn';
     if(!/\/v\d+$/i.test(base))base+='/v1';
     const rr0=Math.max(0.5,Math.min(2,parseFloat(cs.rate)||1));
-    res=await fetch(base+'/t2a_v2'+(cs.gid?('?GroupId='+encodeURIComponent(cs.gid)):''),{method:'POST',headers:{'Authorization':'Bearer '+cs.key,'Content-Type':'application/json'},body:JSON.stringify({model:(cs.model||'speech-02-turbo'),text:s,stream:false,voice_setting:Object.assign({voice_id:(cs.voice||'female-shaonv'),speed:rr0},(_tone&&_tone.mm)?{emotion:_tone.mm}:{}),audio_setting:{format:'mp3',sample_rate:32000}}),signal:signal});
+    const mmBody={model:(cs.model||'speech-2.8-hd'),text:s,stream:false,output_format:'hex',voice_setting:Object.assign({voice_id:(cs.voice||'female-shaonv'),speed:rr0},(_tone&&_tone.mm)?{emotion:_tone.mm}:{}),audio_setting:{format:'mp3',sample_rate:32000}};
+    const mmR=await ibFetchTextPost(base+'/t2a_v2'+(cs.gid?('?GroupId='+encodeURIComponent(cs.gid)):''),{'Authorization':'Bearer '+cs.key,'Content-Type':'application/json'},mmBody,signal);
+    if(!mmR.ok)throw new Error('HTTP '+mmR.status+(mmR.text?' · '+String(mmR.text).slice(0,80):''));
+    let jM=null;try{jM=JSON.parse(mmR.text)}catch(e){}
+    if(!jM||typeof jM!=='object')throw new Error('MiniMax 返回的是网页不是音频（接口地址或网络被拦截）');
+    if(jM.base_resp&&jM.base_resp.status_code&&jM.base_resp.status_code!==0)throw new Error('MiniMax '+jM.base_resp.status_code+(jM.base_resp.status_msg?('：'+String(jM.base_resp.status_msg).slice(0,60)):''));
+    const hx=jM.data&&jM.data.audio;
+    if(!hx)throw new Error('MiniMax 未返回音频（检查 voice_id / 模型）'+(jM.trace_id?('（trace_id '+jM.trace_id+'）'):''));
+    let abM=_ibcHexToBuf(hx);
+    if(!abM||abM.byteLength<200){try{const bsM=atob(String(hx).replace(/\s+/g,''));const u8M=new Uint8Array(bsM.length);for(let iM=0;iM<bsM.length;iM++)u8M[iM]=bsM.charCodeAt(iM);abM=u8M.buffer}catch(e){}}
+    if(!abM||abM.byteLength<200)throw new Error('MiniMax 音频解码失败');
+    return abM;
   }else if(prov==='az'){
     if(!cs.key)throw new Error('未配置 Azure 密钥');
     let base=String(cs.ep||'').trim().replace(/\/+$/,'');
@@ -997,17 +1027,7 @@ async function cloudFetchTTS(s,cs,signal){if(window._ibSingTTS){var _sgA=await w
     res=await fetch(u,{method:'POST',headers:{'Authorization':'Bearer '+cs.key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:signal});
   }
   if(!res.ok){let raw='';try{raw=await res.text()}catch(e){}throw new Error('HTTP '+res.status+(raw?' · '+raw.slice(0,80):''))}
-  if(prov==='mm'){
-    const raw=await res.text();
-    let j=null;try{j=JSON.parse(raw)}catch(e){}
-    if(!j||typeof j!=='object')throw new Error('MiniMax 返回的是网页不是音频（接口地址可能不对）');
-    const hx=j&&j.data&&j.data.audio;
-    if(!hx)throw new Error('MiniMax 未返回音频'+((j&&j.base_resp&&j.base_resp.status_msg)?('：'+String(j.base_resp.status_msg).slice(0,60)):'')+(j&&j.trace_id?('（trace_id '+j.trace_id+'）'):''));
-    let ab=_ibcHexToBuf(hx);
-    if(!ab||ab.byteLength<200){try{const bs=atob(String(hx).replace(/\s+/g,''));const u8=new Uint8Array(bs.length);for(let i2=0;i2<bs.length;i2++)u8[i2]=bs.charCodeAt(i2);ab=u8.buffer}catch(e){}}
-    if(!ab||ab.byteLength<200)throw new Error('MiniMax 音频解码失败');
-    return ab;
-  }
+  if(prov==='mm')throw new Error('MiniMax 未返回音频');
   return await res.arrayBuffer();
 }
 async function speakCloud(s,cs){

@@ -36,6 +36,28 @@
         if (!t) t = s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         return t.slice(0, 70);
     }
+    // 手机 APK / WebView 容器有时会拦截跨域 fetch 并回退成本地 index.html；
+    // 有 Capacitor 原生 HTTP 时改走原生通道，绕过 WebView 的拦截
+    function nativeHttp() {
+        try {
+            const C = window.Capacitor;
+            return (C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.CapacitorHttp) || null;
+        } catch (e) { return null; }
+    }
+    // 返回 { ok, status, text, via }
+    async function mmPost(url, key, body) {
+        const H = nativeHttp();
+        if (H && typeof H.request === 'function') {
+            try {
+                const r = await H.request({ url: url, method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, data: body, connectTimeout: 20000, readTimeout: 20000 });
+                const d = r.data, text = typeof d === 'string' ? d : JSON.stringify(d);
+                return { ok: r.status >= 200 && r.status < 300, status: r.status, text: text, via: 'native' };
+            } catch (e) { /* 原生通道不可用就退回网页 fetch */ }
+        }
+        const res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        let text = ''; try { text = await res.text(); } catch (e) { }
+        return { ok: res.ok, status: res.status, text: text, via: 'web' };
+    }
     async function fetchMiniMax(text, charId, c) {
         const p = c.mm, voice = voiceFor(c, 'minimax', charId);
         if (!p.key) throw new Error('还没填 MiniMax 的 API Key'); if (!voice) throw new Error('还没填 MiniMax 的声音 ID（voice_id）');
@@ -47,14 +69,17 @@
         for (const base of mmHosts(p)) {
             const url = base + '/v1/t2a_v2' + (gid ? '?GroupId=' + encodeURIComponent(gid) : '');
             let res;
-            try { res = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+            try { res = await mmPost(url, key, body); }
             catch (e) { netErr = e; continue; }
-            let raw = ''; try { raw = await res.text(); } catch (e) { }
+            const raw = res.text;
             let j = null; try { j = JSON.parse(raw); } catch (e) { }
             if (!j || typeof j !== 'object') {
                 // 拿到了 HTML / 网关错误页：这个域名不能直接调
                 if (!res.ok) throw new Error('MiniMax 返回 ' + res.status + '（' + base + '）');
-                why = '<' + base + '> 返回的是网页不是音频（' + htmlHint(raw) + '）';
+                const isSelf = !!document.title && String(raw).indexOf(document.title) >= 0;
+                why = isSelf
+                    ? '<' + base + '> 的请求被这台手机的容器拦截了：返回的是本应用自己的首页，不是 MiniMax（' + (res.via === 'native' ? '原生通道' : '网页请求') + ' · 当前站点 ' + (location.host || '本地') + '）'
+                    : '<' + base + '> 返回的是网页不是音频（' + htmlHint(raw) + '）';
                 continue;
             }
             const br = j.base_resp;
