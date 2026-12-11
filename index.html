@@ -1,0 +1,1672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+    <title>我的小手机</title>
+    <!-- 添加到桌面（PWA）：安卓读 manifest，iOS 读下面这些 apple 标签 -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="凛凛机">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="theme-color" content="#f7f2f4">
+    <meta name="format-detection" content="telephone=no">
+    <!-- 屏幕适配：手机 / 已添加到桌面 → 全屏；电脑 / 平板 → 手机外框。放在最前面，避免先闪一下大黑框 -->
+    <script>(function(){var d=document.documentElement;function g(k){try{return localStorage.getItem(k)}catch(e){return null}}function mm(q){try{return matchMedia(q).matches}catch(e){return false}}
+    function apply(){var m=g('xsj_view')||'auto',full;if(m==='full')full=true;else if(m==='frame')full=false;else{var w=innerWidth,sm=Math.min(screen.width||w,screen.height||w),co=mm('(pointer:coarse)'),sa=navigator.standalone||mm('(display-mode: standalone)');full=w<=600||(co&&sm<=600)||(co&&sa);}
+    d.classList.toggle('xfull',!!full);var sb=g('xsj_sb');if(sb===null&&full&&/Android/i.test(navigator.userAgent))sb='off';d.classList.toggle('sb-off',sb==='off');}
+    apply();var t=0;function r(){cancelAnimationFrame(t);t=requestAnimationFrame(apply)}addEventListener('resize',r);addEventListener('orientationchange',r);window.xsjApplyView=apply;})();</script>
+
+    <script>try{var __d=document.documentElement,__a=+localStorage.getItem('xsj_sbadd')||0,__h=+localStorage.getItem('xsj_hdh')||0;if(__a>0&&__a<=40)__d.style.setProperty('--sb-add',__a+'px');if(__h>=40&&__h<=72)__d.style.setProperty('--hd-h',__h+'px');}catch(e){}</script>
+    <meta http-equiv="Cache-Control" content="no-cache">
+    <script>try{var __g=JSON.parse(localStorage.getItem('xsj_bootcfg')||'null');if(__g&&__g.on===0)document.documentElement.classList.add('bc-off');}catch(e){}</script>
+    <script>try{var __b=JSON.parse(localStorage.getItem('xsj_boot')||'null');if(__b){var __r=document.documentElement;for(var __k in __b.v)__r.style.setProperty(__k,__b.v[__k]);if(__b.t)__r.setAttribute('data-theme',__b.t);if(__b.m)__r.classList.add('theme-mono');}}catch(e){}window.__xsjRescueUI=function(c){
+  /* v154：页面进不去时的「数据急救」。不依赖小手机本体的任何脚本，直接读 IndexedDB 导出和「设置 → 备份」同格式的文件。
+     分两步：先读数据，读好再出现「保存」按钮（iOS 要求分享必须由一次点击直接触发）。 */
+  var box=c&&c.firstElementChild; if(!box)return;
+  var wrap=document.createElement('div'); wrap.style.cssText='margin-top:22px;padding-top:16px;border-top:1px solid rgba(138,111,124,.25)';
+  var tip=document.createElement('div'); tip.style.cssText='font-size:12px;line-height:1.7;opacity:.8'; tip.textContent='重新加载还是进不去？先把数据导出来保管好（不含 API Key），之后随时能在「设置 → 备份」里还原。';
+  var msg=document.createElement('div'); msg.style.cssText='margin-top:8px;font-size:12px;line-height:1.7;color:#8a6f7c';
+  var dg=document.createElement('div'); dg.style.cssText='margin-top:14px;font-size:11px;opacity:.55';
+  try{ var al=document.querySelector('link[href*="all.css"]'); dg.textContent='版本 '+(window.XSJ_VER||'?')+' · 样式 '+(al&&al.sheet?al.sheet.cssRules.length+' 条':(document.querySelector('style[data-xinline]')?'已内联':'未加载'))+(window.__xsjDiag?' · '+window.__xsjDiag:''); }catch(e){}
+  var b1=document.createElement('button'); b1.type='button'; b1.textContent='导出数据备份';
+  var st='margin-top:10px;padding:9px 24px;border:1px solid #8a6f7c;border-radius:999px;background:transparent;color:#8a6f7c;font-size:14px;font-family:inherit';
+  b1.style.cssText=st; wrap.appendChild(tip); wrap.appendChild(b1); wrap.appendChild(msg); wrap.appendChild(dg); box.appendChild(wrap);
+  function say(t){ msg.textContent=t; }
+  function pad(n){ return ('0'+n).slice(-2); }
+  b1.onclick=function(){
+    b1.disabled=true; say('正在读取数据…');
+    var req; try{ req=indexedDB.open('xsj-store'); }catch(e){ b1.disabled=false; say('读取不到数据：'+(e&&e.message||e)); return; }
+    req.onupgradeneeded=function(){ try{ req.result.createObjectStore('kv'); }catch(e){} };   // 和小手机本体建库的方式一致，避免这里误建出一个空库
+    req.onerror=function(){ b1.disabled=false; say('读取不到数据：'+(req.error&&req.error.message||'')); };
+    req.onsuccess=function(){
+      var db=req.result;
+      if(!db.objectStoreNames.contains('kv')){ db.close(); b1.disabled=false; say('这个入口下没有找到数据（桌面版和网页版的数据是分开的，请在原来打开的那一边操作）'); return; }
+      var keys={},n=0,SECRET=['customApiKey','apiPresets','xt_mcp'],cur;
+      try{ cur=db.transaction('kv').objectStore('kv').openCursor(); }catch(e){ db.close(); b1.disabled=false; say('读取失败：'+(e&&e.message||e)); return; }
+      cur.onerror=function(){ db.close(); b1.disabled=false; say('读取失败'); };
+      cur.onsuccess=function(){
+        var x=cur.result;
+        if(x){ if(x.key!=='__migrated'&&SECRET.indexOf(x.key)<0&&x.value!=null){ keys[x.key]=x.value; n++; } x.continue(); return; }
+        db.close();
+        if(!n){ b1.disabled=false; say('没有找到数据（可能还没有创建过角色，或这个入口是空的）'); return; }
+        var chars=0,msgs=0; try{ var cs=JSON.parse(keys.characters||'[]'); chars=cs.length; cs.forEach(function(q){ msgs+=(q.chatHistory||[]).length; }); }catch(e){}
+        var ls={}; ['xsj_boot','xsj_bootcfg'].forEach(function(k){ try{ var v=localStorage.getItem(k); if(v!=null) ls[k]=v; }catch(e){} });
+        var json=JSON.stringify({app:'xsj-backup',ver:2,ts:Date.now(),withKey:false,keys:keys,ls:ls});
+        var d=new Date(), name='凛凛机备份-'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'-'+pad(d.getHours())+pad(d.getMinutes())+'.json', file=null;
+        try{ file=new File([json],name,{type:'application/json'}); }catch(e){}
+        b1.style.display='none'; say('已读到 '+chars+' 个角色、'+msgs+' 条聊天记录。点下面保存：');
+        var b2=document.createElement('button'); b2.type='button'; b2.textContent='保存备份文件'; b2.style.cssText=st+';background:'+'var(--theme-color,#e8a0b8)'+';border-color:transparent;color:#fff';
+        wrap.appendChild(b2);
+        function viaLink(){
+          try{ var u=URL.createObjectURL(new Blob([json],{type:'application/json'})), a=document.createElement('a'); a.href=u; a.download=name; a.textContent='如果没反应，点这里下载'; a.style.cssText='display:block;margin-top:10px;font-size:12px;color:#8a6f7c'; wrap.appendChild(a); a.click(); }catch(e){ say('保存失败：'+(e&&e.message||e)); }
+        }
+        b2.onclick=function(){
+          if(file&&navigator.canShare&&navigator.canShare({files:[file]})){
+            navigator.share({files:[file]}).then(function(){ say('已导出。请把文件存到「文件」App、网盘或发给自己保管好。'); },function(e){ if(e&&e.name==='AbortError') return; viaLink(); });
+          } else viaLink();
+        };
+      };
+    };
+  };
+};
+window.__xsjRetryUI=function(){var c=document.getElementById('bootCover');if(!c||c.__retry)return;c.__retry=1;c.innerHTML='<div style="text-align:center;color:#8a6f7c;font-size:14px;line-height:1.8;padding:0 32px;max-width:100%">网络有点不稳，页面没加载完整<br><span style=\"font-size:12px;opacity:.75\">你的数据都还在，点下面重新加载就好，先别清除网站数据</span><br><button type="button" onclick="location.reload()" style="margin-top:14px;padding:9px 28px;border:0;border-radius:999px;background:var(--theme-color,#e8a0b8);color:#fff;font-size:14px;font-family:inherit">重新加载</button></div>';try{window.__xsjRescueUI(c);}catch(e){}};
+setTimeout(function(){var d=document.documentElement;if(d.classList.contains('app-ready')||window.__xsjCssBad)return;if(typeof window.openApp==='function'&&typeof window.getChars==='function'){d.classList.add('app-ready');setTimeout(function(){var c=document.getElementById('bootCover');if(c&&!c.__retry){c.classList.add('out');setTimeout(function(){try{c.remove()}catch(e){}},520);}},15000);}else window.__xsjRetryUI();},30000);   /* v161：启动流程卡住时，再过 15 秒强制撤掉开屏遮罩，不让人对着动画一直等 */try{var __pc=+(localStorage.getItem('xsj_fontpend')||0);if(__pc>=2){localStorage.removeItem('xsj_font');localStorage.removeItem('xsj_fontpend');localStorage.setItem('xsj_font_bad','1');}var __f=JSON.parse(localStorage.getItem('xsj_font')||'null');if(__f&&__f.family){localStorage.setItem('xsj_fontpend',String(__pc+1));var __h=document.documentElement;__h.style.setProperty('--app-font','"'+__f.family+'", '+__f.sys);__h.classList.add(__f.scope==='chat'?'font-chat':'font-all');if(__f.css){var __l=document.createElement('link');__l.rel='stylesheet';__l.setAttribute('data-xfont','1');__l.href=__f.css;document.head.appendChild(__l);}}}catch(e){}</script>
+    <style>
+    /* 加载期间：整个小手机内容先藏起来，只显示一块干净的底色 + 小圆点，绝不会露出还没渲染好的占位页面 */
+    html:not(.app-ready) .phone>*{visibility:hidden}
+    html:not(.app-ready) .phone>#bootCover{visibility:visible}
+    /* —— 登录加载动画「软糯小手机」：猫耳小手机在云上弹跳眨眼，花边丝带随加载进度一颗一颗点亮，完成时啵地撒星星 —— */
+    #bootCover{position:absolute;inset:0;z-index:99990;overflow:hidden;display:flex;align-items:center;justify-content:center;
+      background:radial-gradient(ellipse at 50% 40%,color-mix(in srgb,var(--theme-color,#e8a0b8) 17%,var(--bg-color,#f7f2f4)),var(--bg-color,#f7f2f4) 72%);
+      transition:opacity .5s ease .55s,visibility 0s linear 1.05s}
+    html.app-ready #bootCover{opacity:0;pointer-events:none;visibility:hidden}
+    #bootCover .bc-sym,#bootCover .bc-sky i,#bootCover .bc-orb i,#bootCover .bc-burst i,#bootCover .bc-b{font-style:normal;font-family:system-ui,-apple-system,"Apple Symbols","Noto Sans Symbols","Segoe UI Symbol",sans-serif}
+    #bootCover .bc-sky{position:absolute;inset:0;pointer-events:none}
+    #bootCover .bc-sky i{position:absolute;left:var(--x);top:var(--y);font-size:calc(13px*var(--s,1));color:var(--theme-color,#e8a0b8);opacity:.12;animation:bcTw var(--d,3s) ease-in-out infinite;animation-delay:var(--dl,0s)}
+    @keyframes bcTw{0%,100%{opacity:.12;transform:translateY(0) scale(.85) rotate(0)}50%{opacity:.75;transform:translateY(-9px) scale(1.12) rotate(18deg)}}
+    #bootCover .bc-st{position:relative;display:flex;flex-direction:column;align-items:center;margin-top:-6%}
+    #bootCover .bc-wrap{position:relative;width:200px;height:176px;display:grid;place-items:center}
+    #bootCover .bc-ph{position:relative;z-index:2;width:98px;line-height:0;transform-origin:50% 100%;animation:bcBob 1.9s cubic-bezier(.45,0,.55,1) infinite}
+    #bootCover .bc-ph svg{width:100%;height:auto;overflow:visible;filter:drop-shadow(0 6px 10px color-mix(in srgb,var(--theme-color,#e8a0b8) 34%,transparent))}
+    @keyframes bcBob{0%,100%{transform:translateY(0) scale(1.05,.95)}50%{transform:translateY(-15px) scale(.97,1.03)}}
+    #bootCover .bc-sh{width:64px;height:9px;border-radius:50%;margin-top:6px;background:color-mix(in srgb,var(--theme-color,#e8a0b8) 38%,rgba(90,60,75,.2));filter:blur(1.5px);animation:bcSh 1.9s cubic-bezier(.45,0,.55,1) infinite}
+    @keyframes bcSh{0%,100%{transform:scale(1);opacity:.75}50%{transform:scale(.6);opacity:.35}}
+    #bootCover .bc-bd{fill:color-mix(in srgb,var(--theme-color,#e8a0b8) 52%,#fff);stroke:color-mix(in srgb,var(--theme-color,#e8a0b8) 55%,#5b3a49);stroke-width:3.2;stroke-linejoin:round}
+    #bootCover .bc-eye{transform-box:fill-box;transform-origin:50% 50%;animation:bcBlink 3.4s infinite}
+    @keyframes bcBlink{0%,90%,100%{transform:scaleY(1)}94%{transform:scaleY(.08)}}
+    #bootCover .bc-ht{transform-box:fill-box;transform-origin:50% 60%;animation:bcBeat 1.1s ease-in-out infinite}
+    @keyframes bcBeat{0%,100%{transform:scale(1)}35%{transform:scale(1.2)}60%{transform:scale(.96)}}
+    #bootCover .bc-m2{display:none}
+    #bootCover.ok .bc-m1{display:none}#bootCover.ok .bc-m2{display:block}
+    #bootCover .bc-orb{position:absolute;left:50%;top:50%;width:176px;height:176px;margin:-88px 0 0 -88px;animation:bcSpin 8s linear infinite}
+    #bootCover .bc-orb i{position:absolute;left:50%;top:50%;font-size:15px;color:var(--theme-color,#e8a0b8);margin:-8px 0 0 -8px;transform:rotate(var(--a)) translateY(-86px);opacity:.85;animation:bcTw2 1.6s ease-in-out infinite;animation-delay:var(--dl,0s)}
+    @keyframes bcSpin{to{transform:rotate(360deg)}}
+    @keyframes bcTw2{0%,100%{opacity:.3}50%{opacity:1}}
+    #bootCover .bc-burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:3}
+    #bootCover .bc-burst i{position:absolute;left:-8px;top:-8px;font-size:17px;color:var(--theme-color,#e8a0b8);opacity:0}
+    #bootCover.ok .bc-burst i{animation:bcBurst .9s cubic-bezier(.2,.8,.3,1) both;animation-delay:calc(var(--k)*.025s)}
+    @keyframes bcBurst{0%{opacity:0;transform:rotate(var(--a)) translateY(-30px) scale(.3)}25%{opacity:1}100%{opacity:0;transform:rotate(var(--a)) translateY(-104px) scale(1.15)}}
+    #bootCover.ok .bc-ph{animation:bcYay .75s cubic-bezier(.3,1.5,.5,1) 1,bcBob 1.9s cubic-bezier(.45,0,.55,1) .75s infinite}
+    @keyframes bcYay{0%{transform:translateY(0) scale(1.12,.86)}40%{transform:translateY(-38px) scale(.92,1.1) rotate(-7deg)}72%{transform:translateY(0) scale(1.08,.9) rotate(3deg)}100%{transform:translateY(0) scale(1.05,.95)}}
+    #bootCover .bc-rb{display:flex;align-items:center;justify-content:center;margin-top:20px;font-size:17px;line-height:1;color:var(--theme-color,#e8a0b8)}
+    #bootCover .bc-b{display:inline-block;width:1.08em;text-align:center;opacity:.2;transform:scale(.78);animation:bcSweep 1.7s ease-in-out infinite;animation-delay:calc(var(--k)*.08s);transition:transform .4s cubic-bezier(.3,1.8,.5,1)}
+    #bootCover .bc-b.h{font-size:1.4em;width:1.2em}
+    #bootCover .bc-b.on{opacity:1;transform:scale(1);animation:none}
+    #bootCover .bc-b.h.on{animation:bcBeat 1.1s ease-in-out infinite}
+    @keyframes bcSweep{0%,100%{opacity:.18}45%{opacity:.5}}
+    #bootCover .bc-tx{margin-top:13px;min-height:1.5em;font-size:13px;letter-spacing:.22em;text-indent:.22em;color:var(--text-sub,#9a8590);white-space:nowrap}
+    #bootCover .bc-tx u{display:inline-block;text-decoration:none;width:.35em;height:.35em;border-radius:50%;margin:0 .12em;background:var(--theme-color,#e8a0b8);vertical-align:middle;opacity:.25;animation:bcDot 1s infinite ease-in-out}
+    #bootCover .bc-tx u:nth-of-type(2){animation-delay:.15s}#bootCover .bc-tx u:nth-of-type(3){animation-delay:.3s}
+    #bootCover.ok .bc-tx u{display:none}
+    @keyframes bcDot{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1.2)}}
+    #bootCover .bc-wrap{height:92px;width:240px}
+    #bootCover .bc-km{position:relative;z-index:2;font-family:system-ui,-apple-system,"PingFang SC","Apple Symbols","Noto Sans Symbols","Segoe UI Symbol",sans-serif;font-size:31px;line-height:1.2;white-space:nowrap;letter-spacing:.02em;color:color-mix(in srgb,var(--theme-color,#e8a0b8) 62%,#5b3a49);animation:bcHop 1.5s cubic-bezier(.45,0,.55,1) infinite}
+    #bootCover .bc-km.pop{animation:bcPop .5s cubic-bezier(.3,1.7,.5,1) 1,bcHop 1.5s cubic-bezier(.45,0,.55,1) .5s infinite}
+    @keyframes bcHop{0%,100%{transform:translateY(0) scale(1.03,.97)}50%{transform:translateY(-9px) scale(.98,1.02)}}
+    @keyframes bcPop{0%{transform:scale(.4) rotate(-8deg);opacity:0}100%{transform:scale(1) rotate(0);opacity:1}}
+    #bootCover.ok .bc-km{font-size:34px}
+    #bootCover .bc-wm{margin-top:4px;text-align:center}
+    #bootCover .bc-wm svg{width:236px;height:auto;display:block;margin:0 auto;overflow:visible}
+    #bootCover .bc-wt{font-family:"Snell Roundhand","SnellRoundhand","Apple Chancery","Lucida Handwriting","Segoe Script","Brush Script MT","Savoye LET",cursive;font-style:italic;font-size:62px;fill:var(--theme-color,#e8a0b8);fill-opacity:0;stroke:var(--theme-color,#e8a0b8);stroke-width:1.1;stroke-linejoin:round;stroke-dasharray:520;stroke-dashoffset:520;animation:bcWrite 2.6s ease-in-out .2s forwards,bcFill .9s ease 2.2s forwards}
+    @keyframes bcWrite{to{stroke-dashoffset:0}}
+    @keyframes bcFill{to{fill-opacity:1;stroke-width:.4}}
+    #bootCover .bc-ws{margin-top:-2px;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:12px;letter-spacing:.32em;text-indent:.32em;color:var(--text-sub,#9a8590);opacity:0;animation:bcFill2 .8s ease 2.4s forwards}
+    @keyframes bcFill2{to{opacity:.85}}
+    #bootCover .bc-st{margin-top:-9%}
+    #bootCover .bc-rb{margin-top:18px}
+    /* v96b：重新排版 —— 主角 Rinrin 居中，丝带进度，颜文字缩成一行小状态 */
+    #bootCover .bc-st{margin-top:-5%}
+    #bootCover .bc-wm{position:relative;text-align:center;padding:0 8px}
+    #bootCover .bc-wm svg{width:230px}
+    #bootCover .bc-ws{margin-top:0;font-size:12px;letter-spacing:.3em;text-indent:.3em}
+    #bootCover .bc-sp{position:absolute;font-style:normal;color:var(--theme-color,#e8a0b8);animation:bcTw 2.6s ease-in-out infinite;font-family:system-ui,-apple-system,"Apple Symbols","Noto Sans Symbols",sans-serif}
+    #bootCover .bc-sp.a{right:16px;top:2px;font-size:17px}
+    #bootCover .bc-sp.b{left:22px;top:30px;font-size:12px;animation-delay:.8s}
+    #bootCover .bc-sp.c{right:-4px;top:12px;font-size:11px;animation-delay:1.5s}
+    #bootCover .bc-burst{top:40px}
+    #bootCover .bc-rb{margin-top:26px;font-size:15px}
+    #bootCover .bc-stat{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:16px;min-height:1.6em}
+    #bootCover .bc-km{font-size:17px;line-height:1;animation:none;color:color-mix(in srgb,var(--theme-color,#e8a0b8) 60%,#5b3a49)}
+    #bootCover .bc-km.pop{animation:bcPop .45s cubic-bezier(.3,1.7,.5,1) 1}
+    #bootCover.ok .bc-km{font-size:17px}
+    #bootCover .bc-stat u{margin:0 -2px 0 0}
+    /* v97b：Rinrin 逐字弹出 + 闪星；状态文字缩小 */
+    #bootCover .bc-wt2{display:flex;justify-content:center;font-family:"XSJ Chorus","Snell Roundhand","SnellRoundhand","Apple Chancery","Lucida Handwriting","Segoe Script","Brush Script MT","Savoye LET",cursive;font-style:italic;font-size:60px;line-height:1.15;color:var(--theme-color,#e8a0b8);text-shadow:0 3px 14px color-mix(in srgb,var(--theme-color,#e8a0b8) 35%,transparent)}
+    #bootCover .bc-wt2 span{position:relative;display:inline-block;opacity:0;animation:bcLand .75s cubic-bezier(.3,1.7,.5,1) both,bcWave 2.8s ease-in-out infinite;animation-delay:calc(.25s + var(--i)*.14s),calc(1.5s + var(--i)*.13s)}
+    #bootCover .bc-wt2 span::after{content:"✦";position:absolute;right:-.08em;top:.02em;font-size:.26em;font-style:normal;font-family:system-ui,-apple-system,"Apple Symbols",sans-serif;opacity:0;transform:scale(0);animation:bcGlint .8s ease-out both;animation-delay:calc(.55s + var(--i)*.14s)}
+    @keyframes bcLand{0%{opacity:0;transform:translateY(26px) scale(.3) rotate(-14deg)}60%{opacity:1}100%{opacity:1;transform:none}}
+    @keyframes bcWave{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+    @keyframes bcGlint{0%{opacity:0;transform:scale(0) rotate(0)}40%{opacity:1;transform:scale(1.5) rotate(60deg)}100%{opacity:0;transform:scale(.4) rotate(140deg)}}
+    #bootCover .bc-ws{animation-delay:1.3s}
+    #bootCover .bc-stat{gap:7px;margin-top:14px}
+    #bootCover .bc-stat #bcTx{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-size:11.5px;letter-spacing:.1em;text-indent:0;opacity:.8}
+    #bootCover .bc-km{font-size:15px}
+    @font-face{font-family:"XSJ Chorus";font-style:italic;font-weight:400;font-display:block;src:url(bc-chorus.woff?v=20261206v200m) format("woff")}
+    #bootCover .bc-wt2{font-weight:400;letter-spacing:.01em;line-height:1.25}
+    #bootCover.bc-fw .bc-wt2 span,#bootCover.bc-fw .bc-wt2 span::after{animation:none!important;opacity:0!important}
+    /* 排版：标题偏上、颜文字在中下、丝带和状态文字贴近底部，整屏错落分布 */
+    #bootCover .bc-st{position:absolute;inset:0;margin:0;display:block}
+    #bootCover .bc-wm{position:absolute;left:0;right:0;top:25%;margin:0}
+    #bootCover .bc-km{position:absolute;left:0;right:0;top:57%;display:block;text-align:center;overflow:hidden;font-size:11px;line-height:1.3;letter-spacing:.04em;font-weight:400;animation:none;color:color-mix(in srgb,var(--theme-color,#e8a0b8) 78%,#7a6470);opacity:.8}
+    #bootCover.ok .bc-km{font-size:11px}
+    #bootCover .bc-rb{position:absolute;left:0;right:0;margin:0;bottom:calc(env(safe-area-inset-bottom,0px) + 15%);font-size:14px}
+    #bootCover .bc-stat{position:absolute;left:0;right:0;margin:0;min-height:0;bottom:calc(env(safe-area-inset-bottom,0px) + 9%);display:flex;justify-content:center;max-width:none;text-indent:0;letter-spacing:0}
+    #bootCover .bc-stat .bc-ln{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
+    #bootCover .bc-stat #bcTx{font-size:11px;letter-spacing:.14em;opacity:.7}
+    #bootCover .bc-stat u{margin:0 0 0 3px;width:.3em;height:.3em}
+    #bootCover.bc-notx .bc-km{visibility:hidden}
+    /* 加载动画开关 / 预览 */
+    html.bc-off #bootCover:not(.pv) .bc-sky,html.bc-off #bootCover:not(.pv) .bc-st{display:none}
+    html.bc-off #bootCover:not(.pv){transition:opacity .3s ease,visibility 0s linear .3s}
+    #bootCover.bc-notx .bc-stat{visibility:hidden}
+    html.app-ready #bootCover.pv{opacity:1;visibility:visible;pointer-events:auto;cursor:pointer;transition:opacity .45s ease}
+    html.app-ready #bootCover.pv.out{opacity:0;pointer-events:none}
+    @media (prefers-reduced-motion:reduce){#bootCover *{animation-duration:.01s!important;animation-iteration-count:1!important}#bootCover .bc-b{opacity:.5}#bootCover .bc-b.on{opacity:1}#bootCover .bc-wt2 span{opacity:1}#bootCover .bc-ws{opacity:.85}}
+    </style>
+
+    <link rel="stylesheet" href="all.css?v=20261206v200m">
+    <script>
+    /* 版本自检：打开时去服务器拿一份最新的首页，发现自己是旧版（手机缓存了旧文件）就自动清掉缓存并刷新一次，不用再手动清网站数据。 */
+    (function(){try{var B='20261211v201a',K='xsj_ver_chk'; window.XSJ_VER=B;
+      fetch('index.html?_='+Date.now(),{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.text():''}).then(function(t){
+        var m=/var B='(\d{8}v\d+)'/.exec(t); if(!m||m[1]===B) return;
+        try{ if(sessionStorage.getItem(K)===m[1]) return; sessionStorage.setItem(K,m[1]); }catch(e){ return; }
+        try{ if((window.name||'').indexOf('xsjvc='+m[1])>=0) return; window.name=(window.name||'')+' xsjvc='+m[1]; }catch(e){ return; }   /* v161：有的浏览器(如 via)存不住 sessionStorage，再用 window.name 记一次，保证只重载一次 */
+        var jobs=[]; try{ if(navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(x){return x.unregister()}))})); }catch(e){}
+        try{ if(window.caches) jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))})); }catch(e){}
+        Promise.all(jobs).then(function(){ location.reload(); },function(){ location.reload(); });
+      }).catch(function(){});
+    }catch(e){}})();
+    </script>
+    <script>
+    /* 启动加载器（第 1 步）：页面一打开就并行下载全部脚本。每个文件单独设超时、失败自动重试 3 次（间隔 0.4/0.8/1.6 秒），
+       手机网络刚唤醒、偶尔抖一下时，不会再因为某一个文件失败就让整个页面半途而废。执行顺序由页面底部的加载器保证。 */
+    (function(){
+      var B='20261211v201a',files=['script.js','floors.js','netease.js','together.js','games.js','flight.js','flight-love.js','board-core.js','board.js','tarot.js','tarot-fun.js','life.js','home.js','home-folder.js','tts.js','period.js','memory.js','card-import.js','forum.js','forum-x.js','forum-hot.js','map.js','couple.js','homeland-art.js','homeland-items.js','homeland-char.js','homeland.js','shop-extra.js','phone-swap.js','takeover.js','avatar-sense.js','chat-imsg.js','match.js','chat-extra.js','agenda.js','countdown.js','changelog-data.js','notice.js','feedback.js','icost.js','fanfic.js','fanfic-shelf.js','fanfic-skin.js','drama.js','fanfare.js','study-data.js','study.js','doodle.js','mythemes.js','wbshelf.js','photo-stack.js','cwidget.js','hart.js','lockart.js','deskplus.js','fxw.js','album.js','backup.js','v30.js','v31.js','v32.js','v33.js','v34.js','deskicon.js','memapi.js','v35.js','v36.js','v37.js','v38.js','v39.js','v40.js','v41.js','v42.js','v43.js','memory-plus.js','mind.js','rulebook.js','incall.js','i18n-data.js','i18n-extra.js','i18n-v46.js','i18n-tw.js','persona.js','fonts.js','translate.js','i18n.js','tools.js','settings-nav.js','wxcss.js','theme-nav.js','night.js','reset-look.js','storage-info.js','v46.js','v48.js','v50.js','v51.js','v52.js','v53.js','v54.js','svg-guard.js','photo-send.js','moment-cmt.js','v85.js','v86.js','v87.js','v88.js','mehub.js','modelpick.js','think.js','chatfile.js','csstpl.js','onrep.js','wbguard.js','persona-lock.js','ibcall.js'],jobs={};
+      function get(f,n){n=n||0;
+        return new Promise(function(res,rej){
+          var ctl=window.AbortController?new AbortController():null,to=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}rej(new Error('timeout'))},30000);   // 只管「迟迟没有响应」；响应一到就撤掉计时，慢网络下载大文件不会被误杀
+          fetch(f+'?v='+B+(n?'&r='+n:''),{credentials:'same-origin',signal:ctl?ctl.signal:undefined}).then(function(r){clearTimeout(to);if(!r.ok)throw new Error('HTTP '+r.status);var t2=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}rej(new Error('body timeout'))},60000);return r.text().then(function(x){clearTimeout(t2);return x},function(e){clearTimeout(t2);throw e})}).then(function(t){if(!t)throw new Error('empty');res(t)},function(e){clearTimeout(to);rej(e)});
+        }).catch(function(e){if(n>=3)throw e;return new Promise(function(r){setTimeout(r,400*Math.pow(2,n))}).then(function(){return get(f,n+1)});});
+      }
+      var bp=new Promise(function(res){var ctl=window.AbortController?new AbortController():null,to=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}res(null)},45000);
+        fetch('bundle.json?v='+B,{credentials:'same-origin',signal:ctl?ctl.signal:undefined}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){clearTimeout(to);res(j&&j.__v===B?j:null)},function(){clearTimeout(to);res(null)});});   // 整包一次下完（1 个请求）；失败才退回逐个下载
+      files.forEach(function(f){var p=bp.then(function(b){return(b&&typeof b[f]==='string'&&b[f])?b[f]:get(f)});p.catch(function(){});jobs[f]=p;var d=function(){window.__bcDl=(window.__bcDl||0)+1;try{window.__bcTick&&window.__bcTick();}catch(e){}};p.then(d,d);});
+      window.__xsjBoot={B:B,files:files,jobs:jobs};
+    })();
+    </script>
+    <script src="v29.js?v=20261206v200m" defer></script>
+    <!-- 夜间模式：在第一帧之前就判断好，开屏不会先闪一下白色。设置存在 localStorage 的 xsj_night 里（night.js 同步写入） -->
+    <script>try{var __n=JSON.parse(localStorage.getItem('xsj_night')||'null');if(__n&&__n.mode&&__n.mode!=='off'){var __on=false;if(__n.mode==='on')__on=true;else if(__n.mode==='system'){__on=matchMedia('(prefers-color-scheme: dark)').matches}else if(__n.mode==='auto'){var __m=function(t){var x=/^(\d{1,2}):(\d{2})$/.exec(t||'');return x?(+x[1])*60+(+x[2]):null},__a=__m(__n.from||'22:00'),__b=__m(__n.to||'07:00'),__d=new Date(),__c=__d.getHours()*60+__d.getMinutes();__on=__a!=null&&__b!=null&&__a!==__b&&(__a<__b?(__c>=__a&&__c<__b):(__c>=__a||__c<__b))}
+if(__on){window.__xsjNightOn=true;var __r=document.documentElement;__r.classList.add('xsj-night');__r.setAttribute('data-theme','dark');var __V={'--bg-color':'#111114','--card-bg':'#1c1c1e','--theme-dark':'#f2f2f7','--border-color':'#38383a','--text-sub':'#a0a0a8'};for(var __k in __V)__r.style.setProperty(__k,__V[__k]);__r.style.backgroundColor='#111114';__r.style.colorScheme='dark';var __t=document.querySelector('meta[name=theme-color]');if(__t)__t.setAttribute('content','#111114')}}}catch(e){}</script>
+</head>
+<body>
+    <div class="phone">
+        <div id="bootCover" aria-hidden="true"><div class="bc-sky"><i style="--x:12%;--y:16%;--d:3.4s;--s:1.1;--dl:0s">✧</i><i style="--x:80%;--y:12%;--d:2.9s;--s:0.9;--dl:0.6s">⋆</i><i style="--x:22%;--y:70%;--d:3.8s;--s:1.2;--dl:1.1s">♡</i><i style="--x:84%;--y:64%;--d:3.1s;--s:1;--dl:0.3s">˚</i><i style="--x:8%;--y:42%;--d:4.2s;--s:0.8;--dl:1.6s">☆</i><i style="--x:90%;--y:38%;--d:3.6s;--s:1.15;--dl:0.9s">✦</i><i style="--x:50%;--y:8%;--d:3.3s;--s:.9;--dl:.4s">˚</i><i style="--x:7%;--y:26%;--d:3.9s;--s:1;--dl:1.3s">⋆</i><i style="--x:93%;--y:56%;--d:3.5s;--s:1.1;--dl:.2s">♡</i><i style="--x:15%;--y:91%;--d:4s;--s:1;--dl:.8s">✧</i><i style="--x:80%;--y:92%;--d:3.2s;--s:1.1;--dl:1.5s">✦</i></div><div class="bc-st"><div class="bc-wm"><i class="bc-sp a">✦</i><i class="bc-sp b">✧</i><i class="bc-sp c">♡</i><div class="bc-burst"><i style="--a:0deg;--k:0">✧</i><i style="--a:45deg;--k:1">♡</i><i style="--a:90deg;--k:2">⋆</i><i style="--a:135deg;--k:3">✦</i><i style="--a:180deg;--k:4">✧</i><i style="--a:225deg;--k:5">♡</i><i style="--a:270deg;--k:6">⋆</i><i style="--a:315deg;--k:7">✦</i></div><div class="bc-wt2" aria-label="Rinrin"><span style="--i:0">R</span><span style="--i:1">i</span><span style="--i:2">n</span><span style="--i:3">r</span><span style="--i:4">i</span><span style="--i:5">n</span></div><div class="bc-ws">my little phone</div></div><span class="bc-km" id="bcKm">( ˘ω˘ ) ᶻᶻ</span><div class="bc-rb"><span class="bc-b" style="--k:0">⊹</span><span class="bc-b" style="--k:1">˚</span><span class="bc-b" style="--k:2">‿</span><span class="bc-b" style="--k:3">︵</span><span class="bc-b" style="--k:4">‿</span><span class="bc-b" style="--k:5">୨</span><span class="bc-b h" style="--k:6">♡</span><span class="bc-b" style="--k:7">୧</span><span class="bc-b" style="--k:8">‿</span><span class="bc-b" style="--k:9">︵</span><span class="bc-b" style="--k:10">‿</span><span class="bc-b" style="--k:11">˚</span><span class="bc-b" style="--k:12">⊹</span></div><div class="bc-tx bc-stat"><span class="bc-ln"><span id="bcTx">waking up</span><u></u><u></u><u></u></span></div></div></div>
+        <script>(function(){var c=document.getElementById("bootCover");if(!c)return;
+        var KEY="xsj_bootcfg";
+        var DF=["( ˘ω˘ ) ᶻᶻ","(•ᴗ•)","(˶ᵔ ᵕ ᵔ˶)","(ง ˙ᴗ˙)ว","つ ♡ ⊂"];
+        function faces(a){var r=[],i,v;for(i=0;i<5;i++){v=Array.isArray(a)&&typeof a[i]==="string"?a[i].trim().slice(0,20):"";r.push(v||DF[i]);}return r;}
+        window.__bcDF=DF;
+        /* 标题字体：[css 字体名, Google Fonts 名（在线才有）]。在线字体加载失败时自动退回内置的 XSJ Chorus */
+        var FT={chorus:['"XSJ Chorus"'],sys:['"Snell Roundhand","Zapfino","Savoye LET","Apple Chancery"'],pinyon:['"Pinyon Script"',"Pinyon+Script"],great:['"Great Vibes"',"Great+Vibes"],allura:['"Allura"',"Allura"],alex:['"Alex Brush"',"Alex+Brush"],pari:['"Parisienne"',"Parisienne"],saint:['"Mrs Saint Delafield"',"Mrs+Saint+Delafield"]};
+        window.__bcFT=FT;
+        function cfg(){var o={};try{o=JSON.parse(localStorage.getItem(KEY)||"{}")||{};}catch(e){}
+          return {on:o.on===0?0:1,title:(typeof o.title==="string"&&o.title.trim())?o.title.trim().slice(0,12):"Rinrin",sub:typeof o.sub==="string"?o.sub.slice(0,24):"my little phone",color:/^#[0-9a-f]{6}$/i.test(o.color||"")?o.color:"",tx:o.tx===0?0:1,font:FT[o.font]?o.font:"chorus",faces:faces(o.faces),min:[0,1.5,2.5,4].indexOf(+o.min)>=0?+o.min:1.5};}
+        function apply(el,g){var t=el.querySelector(".bc-wt2"),ws=el.querySelector(".bc-ws"),w=0;
+          if(t){t.textContent="";t.setAttribute("aria-label",g.title);Array.from(g.title).forEach(function(x,i){var s=document.createElement("span");s.style.setProperty("--i",i);s.textContent=x===" "?"\u00a0":x;t.appendChild(s);w+=/[\u2e80-\u9fff\uff00-\uffef\u3000-\u30ff\uac00-\ud7af]/.test(x)?1:.55;});var ft=FT[g.font]||FT.chorus;
+            if(ft[1]&&!document.getElementById("bcf-"+g.font)){var lk=document.createElement("link");lk.id="bcf-"+g.font;lk.rel="stylesheet";lk.href="https://fonts.googleapis.com/css2?family="+ft[1]+"&display=swap";lk.media="print";lk.onload=function(){this.media="all"};document.head.appendChild(lk);}
+            t.style.fontFamily=ft[0]+',"XSJ Chorus","Snell Roundhand","Apple Chancery",cursive';
+            t.style.fontSize=Math.max(26,Math.min(g.font==="sys"?50:72,Math.floor(320/Math.max(w,1))))+"px";
+            /* 选了在线字体时：先藏住标题，等字体真的下载好再让字一个个落下来，避免先闪一下默认字体。最多等 2.2 秒，超时就先用内置字体 */
+            el.classList.remove("bc-fw");
+            if(ft[1]){var lk2=document.getElementById("bcf-"+g.font),fam=ft[0],ok=function(){el.classList.remove("bc-fw")},rdy=function(){try{document.fonts.load("60px "+fam,g.title).then(ok,ok)}catch(e){ok()}};
+              if(lk2&&document.fonts&&document.fonts.load){el.classList.add("bc-fw");setTimeout(ok,2200);if(lk2.sheet)rdy();else{lk2.addEventListener("load",rdy);lk2.addEventListener("error",ok)}}}}
+          if(ws){ws.textContent=g.sub;ws.style.display=g.sub?"":"none";}
+          if(g.color)el.style.setProperty("--theme-color",g.color);else el.style.removeProperty("--theme-color");
+          el.classList.toggle("bc-notx",!g.tx);}
+        function drive(el){var FC=cfg().faces,B=el.querySelectorAll(".bc-b"),T=el.querySelector("#bcTx"),KM=el.querySelector("#bcKm"),cur=0,done=0,fk="",
+          L=[[0,"waking up"],[.2,"polishing the stars"],[.5,"making your cozy nest"],[.8,"almost there"]],
+          F=[[0,FC[0]],[.18,FC[1]],[.45,FC[2]],[.75,FC[3]]];
+          function face(p){var f=F[0][1],i;for(i=0;i<F.length;i++)if(p>=F[i][0])f=F[i][1];if(p>=1)f=FC[4];if(KM&&f!==fk){fk=f;KM.textContent=f;KM.classList.remove("pop");void KM.offsetWidth;KM.classList.add("pop");}}
+          function set(p){try{if(done)return;p=Math.max(cur,Math.min(1,p));cur=p;var n=Math.round(p*B.length),i;for(i=0;i<B.length;i++)if(i<n)B[i].classList.add("on");var w=L[0][1];for(i=0;i<L.length;i++)if(p>=L[i][0])w=L[i][1];if(T&&T.textContent!==w)T.textContent=w;face(p);
+            if(p>=1){done=1;el.classList.add("ok");if(T)T.textContent="welcome home";}}catch(e){}}
+          return {set:set,done:function(){return done},cur:function(){return cur}};}
+        var G=cfg(),T0=Date.now(),MS=G.on?G.min*1000:0;
+        window.__bcT0=T0;window.__bcCfg=cfg;window.__bcApply=apply;window.__bcDrive=drive;window.__bcHTML=c.outerHTML;
+        apply(c,G);
+        var D=drive(c);window.__bcSet=D.set;
+        window.__bcTick=function(){var X=window.__xsjBoot,N=X&&X.files?X.files.length:1,real=.55*Math.min(1,(window.__bcDl||0)/N)+.4*Math.min(1,(window.__bcEx||0)/N),t=MS?Math.min(1,(Date.now()-T0)/MS)*.95:1;D.set(Math.min(real,t));};
+        /* 网络慢、第一个文件迟迟不来时，丝带也先自己慢慢走几颗，别让人以为卡住了 */
+        var tw=setInterval(function(){if(D.done()||D.cur()>=.16){clearInterval(tw);return;}D.set(D.cur()+.025);},450);
+        if(MS){var ti=setInterval(function(){if(D.done()){clearInterval(ti);return;}window.__bcTick();},150);}
+        window.__bcTick();})();</script>
+        <script src="bootcfg.js?v=20261206v200m"></script>
+        <!-- 锁屏 -->
+        <div id="lockScreen" class="lock-screen">
+            <div class="lock-top">
+                <div class="lock-date" id="lockDate">1月1日 周三</div>
+                <div class="lock-time" id="lockTime" data-t="9:41">9:41</div>
+            </div>
+            <div class="lock-widgets">
+                <div class="lock-widget weather-widget" id="weatherWidget">
+                    <div class="lw-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.500h10a4 4 0 0 0 .5-8 5.500 5.500 0 0 0-10.600 1.300A3.400 3.400 0 0 0 7 18.500z"/></svg></div>
+                    <div class="lw-info">
+                        <div class="lw-title">多云 23°</div>
+                        <div class="lw-sub" id="weatherDesc">微风 湿度62%</div>
+                    </div>
+                </div>
+                <div class="lock-widget char-widget" id="charWidget">
+                    <div class="lw-icon" id="lockCharAvatar"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                    <div class="lw-info">
+                        <div class="lw-title" id="lockCharName">还没有角色</div>
+                        <div class="lw-sub" id="lockCharLine">创建一个角色开始聊天吧</div>
+                    </div>
+                </div>
+            </div>
+            <div id="lockNotification" class="lock-notification hidden" onclick="unlockPhone()">
+                <div class="notify-icon"></div>
+                <div class="notify-text">
+                    <b>微信</b><br>
+                    <span id="lockNotifyText">TA 发来了一条消息</span>
+                </div>
+            </div>
+            <div class="lock-hint">点击解锁</div>
+        </div>
+
+        <div class="status-bar">
+            <span id="statusTime">9:41</span>
+            <span class="status-icons"></span>
+        </div>
+
+        <!-- 桌面 -->
+        <div id="desktop" class="desktop">
+                        <div class="desktop-grid" id="desktopGrid"></div>
+            <!-- Dock栏 -->
+            <div class="dock" id="desktopDock"></div>
+        </div>
+
+<!-- ========== 微信主界面 ========== -->
+        <div id="chatApp" class="app-screen hidden">
+            <div class="app-header">
+                <button onclick="goHome()">‹ 返回</button>
+                <span id="chatAppTitle">微信</span>
+                <span>
+                    <button class="hdr-btn" onclick="openGroupPick('create')" title="发起群聊">＋</button>
+                </span>
+            </div>
+            <div class="wechat-body">
+                <!-- Tab: 聊天列表 -->
+                <div id="wechatTabChat" class="wechat-tab-pane">
+                    <div class="scroll-area">
+                        <div id="chatList"></div>
+                    </div>
+                </div>
+                <!-- Tab: 通讯录 -->
+                <div id="wechatTabContacts" class="wechat-tab-pane hidden">
+                    <div class="scroll-area">
+                        <div id="contactsList"></div>
+                        <button id="addContactBtn" class="btn-primary">＋ 添加角色</button>
+                        <button id="newCharacterBtn" class="btn-secondary" style="margin-top:6px;">＋ 新建角色卡</button>
+                    </div>
+                </div>
+                <!-- Tab: 朋友圈（发现） -->
+                <div id="wechatTabMoments" class="wechat-tab-pane hidden">
+                    <div class="scroll-area mm-page">
+                        <div class="mm-head" id="mmHead">
+                            <div class="char-picker-bar" id="momentsPicker">
+                                <span>互动角色</span>
+                                <select class="char-picker-select" id="momentsCharSelect"></select>
+                            </div>
+                        </div>
+                        <div class="moments-compose mm-collapsed" id="momentsCompose">
+                            <div class="mc-row">
+                                <div class="avatar-small" id="postAvatar"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                                <textarea id="newPostContent" rows="1" placeholder="这一刻的想法..."></textarea>
+                            </div>
+                            <div class="mm-more">
+                                <div class="vis-row"><span>谁可以看</span><div class="seg" id="postVisSeg"><button data-v="public" class="on">公开</button><button data-v="private">私密</button><button data-v="part">部分可见</button><button data-v="except">不给谁看</button></div></div>
+                                <div class="vis-chars" id="postVisChars" style="display:none;"></div>
+                                <div class="mc-toolbar">
+                                    <input type="file" id="postImageInput" accept="image/*" style="display:none;">
+                                    <button class="mc-tool-btn" id="uploadPostImgBtn">＋ 图片</button>
+                                    <span id="postImgName" class="img-name"></span>
+                                    <button class="mm-fold" id="mmFold" type="button">收起</button>
+                                    <button class="mc-post-btn" id="postBtn">发表</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="moments-char-post mm-actions">
+                            <button id="autoCharPostBtn" class="btn-char-post">让TA自己发一条动态</button>
+                            <button id="toggleCharPost" class="btn-link">替TA手写</button>
+                            <div class="mc-row" id="charPostRow" style="display:none;">
+                                <textarea id="charPostContent" placeholder="以TA的身份写..."></textarea>
+                                <div class="mc-toolbar">
+                                    <input type="file" id="charPostImageInput" accept="image/*" style="display:none;">
+                                    <button class="mc-tool-btn" id="uploadCharPostImgBtn">＋ 图片</button>
+                                    <span id="charPostImgName" class="img-name"></span>
+                                    <button class="mc-post-btn" id="charPostBtn">替TA发表</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="momentsFeed"></div>
+                    </div>
+                </div>
+                <!-- Tab: 我 -->
+                <div id="wechatTabMe" class="wechat-tab-pane hidden">
+                    <div class="scroll-area">
+                        <div class="me-card">
+                            <div class="me-avatar" id="meAvatar"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                            <div class="me-info">
+                                <div class="me-name" id="meNameDisplay">我</div>
+                                <div class="me-sig" id="meSigDisplay">这个人很懒，什么都没留下</div>
+                            </div>
+                        </div>
+                        <div class="me-section">
+                            <p class="section-title">修改我的信息</p>
+                            <input id="editName" type="text" placeholder="我的昵称" class="input-text">
+                            <div class="avatar-upload-row">
+                                <div id="avatarPreview" class="avatar-preview"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                                <input type="file" id="avatarFileInput" accept="image/*" style="display:none;">
+                                <button id="uploadAvatarBtn" class="btn-small">上传头像</button>
+                            </div>
+                            <div class="form-row">
+                                <span>我的性别</span>
+                                <select id="editGender">
+                                    <option value="女生">女生</option>
+                                    <option value="男生">男生</option>
+                                    <option value="保密">保密</option>
+                                </select>
+                            </div>
+                            <input id="editSignature" type="text" placeholder="个性签名" class="input-text">
+                            <button id="saveProfileBtn" class="btn-primary">保存资料</button>
+                            <p id="profileStatus" class="status-text"></p>
+                        </div>
+                        <div class="me-section">
+                            <p class="section-title">朋友圈权限</p>
+                            <div id="privacySettings" class="privacy-list"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-bar" id="wechatTabs">
+                <div class="tab active" data-tab="chat"><span class="tab-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 10.5h7"/></svg></span><span>微信</span></div>
+                <div class="tab" data-tab="contacts"><span class="tab-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.5-3.3 2.8-5 5.5-5s5 1.700 5.500 5"/><path d="M15.500 5.700a3 3 0 0 1 0 5.600M17 14.300c2 .6 3.300 2.200 3.500 4.700"/></svg></span><span>通讯录</span></div>
+                <div class="tab" data-tab="moments"><span class="tab-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/></svg></span><span>发现</span></div>
+                <div class="tab" data-tab="me"><span class="tab-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></span><span>我</span></div>
+            </div>
+        </div>
+
+        <!-- 微信：聊天室 -->
+        <div id="chatRoomApp" class="app-screen hidden">
+            <div class="app-header">
+                <button onclick="openApp('chat')">‹ 返回</button>
+                <span style="display:flex;align-items:center;gap:6px;">
+                    <span class="avatar-small" id="chatAvatar" style="width:26px;height:26px;"></span>
+                    <span id="chatTitle">聊天</span>
+                    <span id="chatMoodPill" class="mood-pill hidden"></span>
+                </span>
+                <span>
+                    <button id="offlineBtn" class="hdr-btn off-btn" style="display:none;">线上</button>
+                    <button id="proactiveBtn" class="hdr-btn">TA主动说话</button>
+                    <button onclick="openChatDetail()" class="hdr-btn">•••</button>
+                </span>
+            </div>
+            <div id="groupNotice" class="group-notice hidden"></div>
+            <div class="chat-box" id="chatBox"></div>
+            <div class="input-area">
+                <button id="attachBtn" class="attach-btn">＋</button>
+                <textarea id="userInput" rows="1" name="chat-message-xsj" placeholder="输入消息..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"></textarea>
+                <button id="sendBtn">发送</button>
+            </div>
+            <div id="attachPanel" class="attach-panel hidden">
+                <div class="attach-item" onclick="ChatX&&ChatX.askPhoto()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.500l1.500-2h6l1.500 2H20v11H4z"/><circle cx="12" cy="13" r="3.300"/></svg></div><span>让TA拍一张</span></div>
+                <div class="attach-item" onclick="openStickerPanel()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1 1.600 2.200 2.300 3.500 2.300s2.500-.7 3.500-2.300"/><path d="M9 9.800h.01M15 9.800h.01"/></svg></div><span>表情包</span></div>
+                <div class="attach-item" onclick="window.PhotoSend?PhotoSend.ask():document.getElementById('photoInput').click()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.600"/><path d="M4.500 17l4.500-4.500 3.500 3.500 2.500-2.500 4.500 4"/></svg></div><span>相册</span></div>
+                <div class="attach-item" onclick="sendVoiceMessage()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.500" width="6" height="10" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/></svg></div><span>语音</span></div>
+                <div class="attach-item" onclick="sendLocation()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500s6-5.400 6-10.500a6 6 0 0 0-12 0c0 5.100 6 10.500 6 10.500z"/><circle cx="12" cy="10" r="2.200"/></svg></div><span>位置</span></div>
+                <div class="attach-item" onclick="openTransfer()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.500h13l-3-3M19 15.500H6l3 3"/></svg></div><span>转账</span></div>
+                <div class="attach-item" onclick="openRedPacket()"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3.500" width="14" height="17" rx="2"/><path d="M5 9c4 3 10 3 14 0"/><circle cx="12" cy="11.500" r="1.500"/></svg></div><span>红包</span></div>
+                <div class="attach-item" onclick="startCall('voice')"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 4h3l1.500 4-2 1.300a11 11 0 0 0 5.700 5.700L16 13l4 1.500v3A2.500 2.500 0 0 1 17.500 20 13.500 13.500 0 0 1 4 6.500 2.500 2.500 0 0 1 6.500 4z"/></svg></div><span>语音通话</span></div>
+                <div class="attach-item" onclick="startCall('video')"><div class="attach-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="6.500" width="12" height="11" rx="2"/><path d="M15.500 11l5-3v8l-5-3z"/></svg></div><span>视频通话</span></div>
+                <input type="file" id="emojiInput" accept="image/*" style="display:none;">
+                <input type="file" id="photoInput" accept="image/*" style="display:none;">
+            </div>
+        </div>
+
+        <!-- 聊天详情 -->
+        <div id="chatDetailApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="openApp('chatRoom')">‹ 返回</button><span>聊天详情</span><span></span></div>
+            <div class="scroll-area padded">
+                <div class="cell-group">
+                    <div class="cell-item"><span>备注</span><input id="cdRemark" type="text" maxlength="20" class="input-text" style="width:60%;margin:0;text-align:right;border:none;background:transparent" placeholder="备注名"></div>
+                    <div class="cell-item" id="cdTaAv" style="cursor:pointer"><span>TA 的头像（仅此聊天）</span><span style="display:flex;align-items:center;gap:6px"><span class="avatar-small" id="cdTaAvPrev" style="width:34px;height:34px"></span><span class="cell-arrow">›</span></span></div>
+                    <div class="cell-item" id="cdMeAv" style="cursor:pointer"><span>我的头像（仅此聊天）</span><span style="display:flex;align-items:center;gap:6px"><span class="avatar-small" id="cdMeAvPrev" style="width:34px;height:34px"></span><span class="cell-arrow">›</span></span></div>
+                </div>
+                <p class="hint-line">备注、头像只改这个聊天里看到的样子，不会改角色本身的资料，TA 也不会被影响。</p>
+                <div class="cell-group">
+                    <div class="cell-item" onclick="openChatSearch()"><span>查找聊天内容</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item" onclick="openChatBgModal('one')"><span>聊天背景与风格</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item"><span>消息免打扰</span><input type="checkbox" id="muteSingle" class="ios-switch"></div>
+                    <div class="cell-item"><span>置顶聊天</span><input type="checkbox" id="pinSingle" class="ios-switch"></div>
+                </div>
+                <p class="section-title">TA 的样子（发照片时用）</p>
+                <textarea id="cdLook" class="input-textarea" style="min-height:70px" placeholder="外貌描述，会写进每张照片的提示词里。例如：黑色短发，琥珀色眼睛，偏瘦，常穿深色衬衫"></textarea>
+                <div class="cell-group"><div class="cell-item" id="cdRefRow" style="cursor:pointer"><span>参考图（锁脸）</span><span style="display:flex;align-items:center;gap:6px"><span class="avatar-small" id="cdRefPrev" style="width:34px;height:34px"></span><span class="cell-arrow">›</span></span></div></div>
+                <p class="hint-line">参考图只在「我自己的生图接口」下使用，效果取决于你接口的模型是否支持参考图；免费在线生图只能用上面的文字描述。</p>
+                <input id="cdImgSty" type="text" placeholder="这个角色专用的画风 / 英文提示词（留空 = 用设置里的全局画风）" class="input-text">
+                <input id="cdImgNeg" type="text" placeholder="这个角色专用的避免项（留空 = 用全局的）" class="input-text">
+                <div class="cell-group"><div class="cell-item" id="cdImgTpl" style="cursor:pointer"><span>一键套用「人物一致性」模板</span><span class="cell-arrow">›</span></div></div>
+                <p class="section-title">长期记忆</p>
+                <textarea id="memText" class="input-textarea" placeholder="聊得足够久之后，TA会自动把更早的聊天整理成记忆写在这里，你也可以自己修改"></textarea>
+                <button id="memSaveBtn" class="btn-small">保存记忆</button><button id="memClearBtn" class="btn-small">清空记忆</button>
+                <p id="memStatus" class="status-text"></p>
+                <div class="cell-group">
+                    <div class="cell-item danger-cell" onclick="clearChatHistory()"><span>清空聊天记录</span></div>
+                    <div class="cell-item danger-cell" onclick="blockFriend()"><span id="blockCellText">加入黑名单</span></div>
+                    <div class="cell-item danger-cell" onclick="deleteFriend()"><span>删除好友</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 查找聊天内容 -->
+        <div id="chatSearchApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="openChatDetail()">‹ 返回</button><span>查找聊天内容</span><span></span></div>
+            <div class="scroll-area padded">
+                <input type="text" id="chatSearchInput" class="input-text" placeholder="搜索关键词" style="width:100%;box-sizing:border-box;">
+                <div id="chatSearchList"></div>
+            </div>
+        </div>
+
+        <!-- 选择群成员 -->
+        <div id="groupPickApp" class="app-screen hidden">
+            <div class="app-header">
+                <button onclick="groupPickBack()">取消</button>
+                <span id="groupPickTitle">发起群聊</span>
+                <button id="groupPickConfirmBtn" class="hdr-btn primary">完成</button>
+            </div>
+            <div class="scroll-area padded">
+                <div id="groupNameRow">
+                    <input id="groupNameInput" type="text" class="input-text" placeholder="群聊名称（可不填）" maxlength="20">
+                </div>
+                <p class="section-title" id="groupPickHint">选择群成员</p>
+                <div id="groupPickList" class="pick-list"></div>
+            </div>
+        </div>
+
+        <!-- 群聊信息 -->
+        <div id="groupDetailApp" class="app-screen hidden">
+            <div class="app-header">
+                <button onclick="openGroupChat(currentGroupId)">‹ 返回</button>
+                <span id="groupDetailTitle">聊天信息</span>
+                <span></span>
+            </div>
+            <div class="scroll-area padded">
+                <div id="groupMembers" class="member-grid"></div>
+                <div class="cell-group">
+                    <div class="cell-item" onclick="renameGroup()"><span>群聊名称</span><span id="groupNameText" class="cell-value"></span></div>
+                    <div class="cell-item" onclick="editAnnouncement()"><span>群公告</span><span id="groupNoticeText" class="cell-value">未设置</span></div>
+                    <div class="cell-item" onclick="editGroupWorlds()"><span>群聊世界书</span><span id="groupWorldText" class="cell-value">跟随成员</span></div>
+                </div>
+                <div class="cell-group">
+                    <div class="cell-item"><span>置顶聊天</span><input type="checkbox" id="pinGroup" class="ios-switch"></div>
+                    <div class="cell-item" onclick="openChatBgModal('one')"><span>聊天背景与风格</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item"><span>消息免打扰</span><input type="checkbox" id="muteGroup" class="ios-switch"></div>
+                </div>
+                <div class="cell-group">
+                    <div class="cell-item danger-cell" onclick="clearGroupHistory()"><span>清空聊天记录</span></div>
+                </div>
+                <button class="btn-danger" onclick="dissolveGroup()">解散群聊</button>
+            </div>
+        </div>
+
+        <!-- 角色卡编辑 -->
+        <div id="characterApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="openApp('chat');switchWechatTab('contacts')">‹ 返回</button><span>角色卡</span><span></span></div>
+            <div class="scroll-area padded">
+                <div class="seg" id="cardSeg">
+                    <button data-pane="form" class="on">手动填写</button>
+                    <button data-pane="wizard">选择向导</button>
+                    <button data-pane="import">导入文件</button>
+                </div>
+
+                <div id="cardPaneWizard" class="hidden">
+                    <p class="hint-line">不想打字？点选就能搭出一个有个性的角色</p>
+                    <p class="section-title">名字 / 年龄</p>
+                    <input id="wzName" type="text" class="input-text" placeholder="角色名字">
+                    <input id="wzAge" type="text" class="input-text" placeholder="年龄">
+                    <p class="section-title">性别</p><div id="wzGender" class="chips"></div>
+                    <p class="section-title">身份</p><div id="wzRole" class="chips"></div>
+                    <input id="wzRoleCustom" type="text" class="input-text" style="margin-top:8px;" placeholder="其他身份（可不填）">
+                    <p class="section-title">性格（可多选 2~3 个）</p><div id="wzTraits" class="chips"></div>
+                    <p class="section-title">说话方式</p><div id="wzSpeech" class="chips"></div>
+                    <p class="section-title">喜欢</p><div id="wzLikes" class="chips"></div>
+                    <p class="section-title">讨厌</p><div id="wzDislikes" class="chips"></div>
+                    <p class="section-title">发型</p><div id="wzHair" class="chips"></div>
+                    <p class="section-title">穿衣风格</p><div id="wzClothing" class="chips"></div>
+                    <p class="section-title">对我的态度</p><div id="wzAttitude" class="chips"></div>
+                    <input id="wzCallMe" type="text" class="input-text" style="margin-top:8px;" placeholder="TA 怎么称呼我">
+                    <button id="wzBuildBtn" class="btn-primary">生成角色卡草稿</button>
+                    <button id="wzAiBtn" class="btn-secondary">让 AI 补全空白项</button>
+                    <p id="wzStatus" class="status-text"></p>
+                </div>
+
+                <div id="cardPaneImport" class="hidden">
+                    <p class="hint-line">文件里有什么就分成什么项，不会硬塞进手动填写的框。支持 .txt / .md / .json / .docx / .html / .csv，以及内嵌角色数据的 .png 角色卡；GBK 编码的文本也能读。像 &lt;character&gt;&lt;basic_information&gt;&lt;name&gt;…&lt;/name&gt; 这种带标签的角色卡，会按标签分成「基本信息 / 外貌 / 性格 / 说话方式 · 线上聊天…」，线上聊天时只用线上部分，线下剧情只用线下部分。</p>
+                    <input type="file" id="cardImportFile" accept="*/*" style="display:none;">
+                    <button id="cardImportPickBtn" class="btn-secondary">选择文件</button>
+                    <textarea id="cardImportText" class="input-textarea" style="min-height:120px;" placeholder="或者直接粘贴角色设定（什么格式都行）..."></textarea>
+                    <button id="cardImportParseBtn" class="btn-primary">解析并分项</button>
+                    <button id="cardImportAiBtn" class="btn-secondary">让 AI 帮我重新整理分项（需要 API Key）</button>
+                    <button id="cardExportBtn" class="btn-small">导出当前角色卡 (JSON)</button>
+                    <p id="cardImportStatus" class="status-text"></p>
+                    <div id="cardImportList"></div>
+                </div>
+
+                <div id="cardPaneForm">
+                    <p class="section-title">基本信息</p>
+                    <input id="cardName" type="text" placeholder="姓名" class="input-text">
+                    <input id="cardAge" type="text" placeholder="年龄" class="input-text">
+                    <input id="cardGender" type="text" placeholder="性别" class="input-text">
+                    <input id="cardRole" type="text" placeholder="身份" class="input-text">
+                    <input id="cardBirthday" type="text" placeholder="生日" class="input-text">
+                    <p class="section-title">外貌</p>
+                    <input id="cardHeight" type="text" placeholder="身高/体型" class="input-text">
+                    <input id="cardHair" type="text" placeholder="发型/发色" class="input-text">
+                    <input id="cardEyes" type="text" placeholder="眼睛/面部特征" class="input-text">
+                    <input id="cardClothing" type="text" placeholder="穿衣风格" class="input-text">
+                    <p class="section-title">性格</p>
+                    <input id="cardPersonality" type="text" placeholder="核心性格" class="input-text">
+                    <input id="cardSpeechStyle" type="text" placeholder="说话习惯" class="input-text">
+                    <input id="cardQuirks" type="text" placeholder="小癖好" class="input-text">
+                    <p class="section-title">喜好</p>
+                    <input id="cardLikes" type="text" placeholder="喜欢的东西" class="input-text">
+                    <input id="cardDislikes" type="text" placeholder="讨厌的东西" class="input-text">
+                    <input id="cardHobbies" type="text" placeholder="爱好/特长" class="input-text">
+                    <p class="section-title">背景故事</p>
+                    <textarea id="cardBackstory" class="input-textarea" placeholder="成长经历/家庭背景"></textarea>
+                    <textarea id="cardHowMet" class="input-textarea" placeholder="你们怎么认识的"></textarea>
+                    <p class="section-title">称呼与态度</p>
+                    <input id="cardCallMe" type="text" placeholder="TA怎么称呼你" class="input-text">
+                    <textarea id="cardAttitude" class="input-textarea" placeholder="TA对你的感情/日常相处"></textarea>
+                    <p class="section-title">补充设定</p>
+                    <textarea id="cardExtra" class="input-textarea" placeholder="任何补充"></textarea>
+                </div>
+
+                <p class="section-title">所在世界（可多选，不选则只用通用设定）</p>
+                <div id="cardWorlds" class="chips"></div>
+
+                <p class="section-title">角色头像</p>
+                <div class="avatar-upload-row">
+                    <div id="charAvatarPreview" class="avatar-preview"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                    <input type="file" id="charAvatarFileInput" accept="image/*" style="display:none;">
+                    <button id="uploadCharAvatarBtn" class="btn-small">上传图片</button>
+                </div>
+                <button id="saveCharacterBtn" class="btn-primary">保存角色卡</button>
+                <p id="characterStatus" class="status-text"></p>
+            </div>
+        </div>
+
+        <!-- ========== 外卖 ========== -->
+        <div id="takeoutApp" class="app-screen hidden">
+            <div class="app-header themed-header takeout-header">
+                <button onclick="smartBackTakeout()">‹ 返回</button>
+                <span>外卖</span>
+                <span></span>
+            </div>
+            <div class="char-picker-bar" id="takeoutPicker" style="margin:10px 14px 0;">
+                <span>角色</span>
+                <select class="char-picker-select" id="takeoutCharSelect"></select>
+                <select class="char-picker-select" id="takeoutTarget" style="flex:0 0 auto;"><option value="self">给自己点</option><option value="ta">给TA点</option></select>
+            </div>
+            <div class="scroll-area" style="padding:0;">
+                <div class="takeout-search">
+                    <input type="text" placeholder="搜索商家、商品..." class="search-input">
+                </div>
+                <div class="takeout-cats">
+                    <div class="takeout-cat" data-cat="美食"><div class="tc-dot" style="--tc:#ff8fab;"></div><span>美食</span></div>
+                    <div class="takeout-cat" data-cat="团购"><div class="tc-dot" style="--tc:#ffc2d1;"></div><span>团购</span></div>
+                    <div class="takeout-cat" data-cat="闪购"><div class="tc-dot" style="--tc:#ff5d8f;"></div><span>闪购</span></div>
+                    <div class="takeout-cat" data-cat="买药"><div class="tc-dot" style="--tc:#ffb3c6;"></div><span>买药</span></div>
+                    <div class="takeout-cat" data-cat="历史记录"><div class="tc-dot" style="--tc:#fb6f92;"></div><span>历史记录</span></div>
+                </div>
+                <div id="merchantList" style="padding:12px;"></div>
+                <div id="menuList" class="hidden" style="padding:0;display:flex;height:100%;">
+                    <div id="menuCategories" class="menu-sidebar"></div>
+                    <div id="menuItems" style="flex:1;overflow-y:auto;padding:10px;"></div>
+                </div>
+                <div id="orderStatus" class="hidden" style="padding:15px;"></div>
+            </div>
+        </div>
+
+        <!-- ========== 淘宝 ========== -->
+        <div id="shoppingApp" class="app-screen hidden">
+            <div class="app-header themed-header shop-header">
+                <button onclick="smartBackShopping()">‹ 返回</button>
+                <span>淘宝</span>
+                <span></span>
+            </div>
+            <div class="char-picker-bar" id="shoppingPicker" style="margin:10px 14px 0;">
+                <span>互动角色</span>
+                <select class="char-picker-select" id="shoppingCharSelect"></select>
+            </div>
+            <div class="scroll-area" style="padding:0;">
+                <div class="shop-search">
+                    <input type="text" placeholder="搜索宝贝..." class="search-input">
+                </div>
+                <div class="taobao-tabs">
+                    <div class="taobao-tab active" onclick="switchTaobaoTab(this, 'recommend')">推荐</div>
+                    <div class="taobao-tab" onclick="switchTaobaoTab(this, 'gift')">给TA挑礼物</div>
+                </div>
+                <div id="productList" class="product-grid"></div>
+                <div id="giftList" class="product-grid hidden"></div>
+                <div id="productDetail" class="hidden" style="padding:15px;"></div>
+            </div>
+        </div>
+
+        <!-- ========== TA的生活 (MCP) ========== -->
+        <div id="mcpApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="smartBackMcp()">‹ 返回</button><span id="mcpTitle">日常</span><span></span></div>
+            <div class="mcp-ticker" id="mcpTicker"><div class="mcp-ticker-inner"><span id="mcpTickerText">TA 正在想点什么...</span></div></div>
+            <div class="scroll-area padded">
+                <div class="char-picker-bar" id="mcpPicker">
+                    <span>当前角色</span>
+                    <select class="char-picker-select" id="mcpCharSelect"></select>
+                </div>
+                <div class="mcp-card">
+                    <div class="mcp-who">
+                        <span class="avatar-small" id="mcpAvatar"></span>
+                        <div class="mcp-who-info"><div class="mcp-name" id="mcpName">--</div><div class="mcp-slot" id="mcpSlot"></div></div>
+                        <span class="mcp-mood-label" id="mcpMoodText"></span>
+                    </div>
+                    <div class="mood-bar"><div class="mood-fill" id="mcpMoodFill"></div></div>
+                    <div class="mcp-hint" id="mcpCardHint"></div>
+                </div>
+
+                <div class="seg" id="mcpSeg">
+                    <button data-tab="state" class="on">状态</button>
+                    <button data-tab="peek">查岗</button>
+                    <button data-tab="together">一起</button>
+                    <button data-tab="plan">日程</button>
+                    <button data-tab="care">陪伴</button>
+                    <button data-tab="days">纪念日</button>
+                    <button data-tab="vow">约定</button>
+                    <button data-tab="mail">信箱</button>
+                    <button data-tab="diary">日记</button>
+                    <button data-tab="cart">购物车</button>
+                    <button data-tab="notes">小本本</button>
+                    <button data-tab="miss">想念<i class="red-dot hidden" id="missTabDot"></i></button>
+                </div>
+
+                <div id="mcpPaneState" class="mcp-pane">
+                    <input id="mcpInput" type="text" class="input-text" placeholder="对TA说点什么...（可不填）">
+                    <button id="mcpLocationBtn" class="btn-primary">获取 TA 的状态</button>
+                    <div id="mcpContent" class="content-text"></div>
+                    <p class="section-title">TA 的最近动态</p>
+                    <div id="mcpFeed" class="mcp-feed"></div>
+                </div>
+                <div id="mcpPaneDiary" class="mcp-pane hidden">
+                    <button id="mcpDiaryBtn" class="btn-secondary">让 TA 重写今天的日记</button>
+                    <div id="mcpDiaryList"></div>
+                </div>
+                <div id="mcpPaneCart" class="mcp-pane hidden">
+                    <button id="mcpCartGenBtn" class="btn-secondary">看看 TA 最近想买啥</button>
+                    <div id="mcpCartReply" class="content-text"></div>
+                    <div id="mcpCartList"></div>
+                </div>
+                <div id="mcpPaneNotes" class="mcp-pane hidden">
+                    <div class="note-add">
+                        <input id="mcpNoteInput" type="text" class="input-text" placeholder="告诉TA一件关于你的事">
+                        <button id="mcpNoteAddBtn" class="btn-small">记下来</button>
+                    </div>
+                    <button id="mcpNoteAiBtn" class="btn-secondary">让TA翻聊天记录再记点什么</button>
+                    <div id="mcpNoteList"></div>
+                </div>
+                <div id="mcpPanePeek" class="mcp-pane hidden"><div id="mcpPeekBody"></div></div>
+                <div id="mcpPaneTogether" class="mcp-pane hidden"><div id="tgBody"></div></div>
+                <div id="mcpPanePlan" class="mcp-pane hidden">
+                    <button id="mcpPlanBtn" class="btn-secondary">让 TA 重新安排今天</button>
+                    <div id="mcpPlanList"></div>
+                </div>
+                <div id="mcpPaneCare" class="mcp-pane hidden">
+                    <div id="mcpCareStreak"></div>
+                    <p class="section-title">一起专注</p>
+                    <div class="focus-box">
+                        <div class="focus-time" id="mcpFocusTime">25:00</div>
+                        <select id="mcpFocusSel" class="char-picker-select"><option value="15">15 分钟</option><option value="25" selected>25 分钟</option><option value="45">45 分钟</option><option value="60">60 分钟</option></select>
+                        <button id="mcpFocusBtn" class="btn-primary">开始一起专注</button>
+                        <div class="focus-say" id="mcpFocusSay"></div>
+                        <p class="hint-line">专注期间请不要关闭页面，TA 会在开始和结束时跟你说话。</p>
+                    </div>
+                </div>
+                <div id="mcpPaneDays" class="mcp-pane hidden">
+                    <div class="day-add">
+                        <input id="mcpDayName" type="text" class="input-text" placeholder="纪念日名称，如：在一起">
+                        <input id="mcpDayDate" type="date" class="input-text">
+                        <label class="day-yearly"><input type="checkbox" id="mcpDayYearly" checked> 每年重复</label>
+                        <button id="mcpDayAddBtn" class="btn-small">添加</button>
+                    </div>
+                    <div id="mcpDaysList"></div>
+                </div>
+                <div id="mcpPaneVow" class="mcp-pane hidden">
+                    <div class="note-add"><input id="mcpVowInput" type="text" class="input-text" placeholder="写下一个约定，比如：周末一起看电影"><button id="mcpVowAddBtn" class="btn-small">添加</button></div>
+                    <button id="mcpVowAiBtn" class="btn-secondary">让 TA 也提一个约定</button>
+                    <div id="mcpVowList"></div>
+                </div>
+                <div id="mcpPaneMail" class="mcp-pane hidden">
+                    <textarea id="mcpMailInput" class="input-textarea" placeholder="写一封信给TA……"></textarea>
+                    <div class="mail-opt"><span>封存到（时间胶囊，可不填）</span><input type="date" id="mcpMailOpen" class="input-text"></div>
+                    <button id="mcpMailSendBtn" class="btn-primary">寄出</button>
+                    <button id="mcpMailTaBtn" class="btn-secondary">让 TA 给我寄一封信</button>
+                    <div id="mcpMailList"></div>
+                </div>
+                <div id="mcpPaneMiss" class="mcp-pane hidden"><div id="mcpMissBox"></div></div>
+            </div>
+        </div>
+
+        <!-- ========== 小窝：一起养宠物 / 植物 ========== -->
+        <div id="nestApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 返回</button><span>小窝</span><button id="nestResetBtn" class="hdr-btn">告别</button></div>
+            <div class="scroll-area padded">
+                <div id="nestPick" class="nest-pick hidden"></div>
+                <p id="nestEmpty" class="empty-tip hidden">先去通讯录创建一个角色，再一起养吧～</p>
+                <div id="nestSetup" class="hidden">
+                    <p class="hint-line" style="text-align:center;">和 <b id="nestWho"></b> 一起养一个小生命吧</p>
+                    <div class="seg" id="nestKindSeg"><button data-k="pet" class="on">养宠物</button><button data-k="plant">种植物</button></div>
+                    <div id="nestTypeGrid" class="nest-type-grid"></div>
+                    <div class="note-add"><input id="nestNameInput" type="text" class="input-text" placeholder="给它起个名字" maxlength="8"><button id="nestNameAiBtn" class="btn-small">让TA取</button></div>
+                    <button id="nestStartBtn" class="btn-primary" style="margin-top:12px;">开始一起养</button>
+                </div>
+                <div id="nestMain" class="hidden">
+                    <div id="nestScene" class="nest-scene pet s0">
+                        <div class="nest-top"><span id="nestLv">Lv.1</span><div class="nest-exp"><div id="nestExpFill"></div></div><span id="nestCoins">◎ 0</span></div>
+                        <div id="nestBubble" class="nest-bubble"></div>
+                        <div id="nestCreature" class="nest-creature">🥚</div>
+                        <div class="nest-ground"></div>
+                    </div>
+                    <div id="nestTitle" class="nest-title"></div>
+                    <div id="nestStats" class="nest-stats"></div>
+                    <div id="nestActs" class="nest-acts"></div>
+                    <p class="hint-line" id="nestCare" style="text-align:center;"></p>
+                    <p class="section-title">照顾记录</p>
+                    <div id="nestLog"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="stickerModal" class="modal-mask hidden">
+            <div class="modal-sheet" style="max-height:72%;display:flex;flex-direction:column;">
+                <div class="stk-head"><b>表情包</b><span><button id="stkAddBtn" class="btn-small">＋ 添加</button><button id="stkUrlBtn" class="btn-small">链接</button><button id="stkManageBtn" class="btn-small">管理</button><button id="stkCloseBtn" class="btn-small">关闭</button></span></div>
+                <p class="hint-line">点一下就发送。自己添加的表情包要起名字，TA 会按名字理解它，也会用名字回你表情。有一整套的话，点「链接」一次粘贴（每行：描述：链接）。</p>
+                <button id="stkShareBtn" class="btn-secondary" style="display:none;margin:0 0 8px;width:100%"></button><div id="stickerGrid" class="stk-grid"></div>
+            </div>
+        </div>
+        <div id="chatBgModal" class="modal-mask hidden">
+            <div class="modal-sheet">
+                <div class="seg" id="cbStyleSeg"><button data-s="imsg" class="on">iMessage 原生</button><button data-s="ios">液态玻璃</button><button data-s="classic">经典气泡</button></div>
+                <p class="section-title" style="margin-top:4px">头像显示</p>
+                <div class="seg" id="cbAvSeg"><button data-a="all">每句</button><button data-a="first">每组第一句</button><button data-a="last" class="on">每组最后一句</button><button data-a="none">不显示</button></div>
+                <p class="section-title" style="margin-top:4px">聊天背景</p>
+                <div class="seg" id="cbScopeSeg"><button data-sc="one" class="on">仅此聊天</button><button data-sc="all">所有聊天</button></div>
+                <div id="cbSwatches" class="cb-swatches"></div>
+                <button id="cbUploadBtn" class="btn-secondary" style="margin:8px 0;">上传自己的图片</button>
+                <div class="cb-dim"><span>背景压暗</span><input type="range" id="cbDim" min="0" max="60" value="0"></div>
+                <button id="cbClose" class="btn-primary" style="margin-top:12px;">完成</button>
+            </div>
+        </div>
+        <!-- ========== 编辑主屏 ========== -->
+        <div id="homeEditApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 完成</button><span>编辑主屏</span><button id="homeResetBtn" class="hdr-btn">重置</button></div>
+            <div class="scroll-area padded">
+                <p class="hint-line">在桌面空白处长按，也可以进入这里。用 ↑↓ 调整顺序，可以隐藏应用、放进 Dock，还能给每个应用换成自己的图片或名字。</p>
+                <div class="he-style"><span>图标风格</span><div class="seg" id="heIconSeg"><button data-v="glass">透明玻璃</button><button data-v="sweet">软糯</button><button data-v="color">彩色</button><button data-v="cream">奶油</button></div></div>
+                <div class="he-style"><span>组件风格</span><div class="seg" id="heWidgetSeg"><button data-v="glass">透明玻璃</button><button data-v="sweet">软糯</button><button data-v="dark">深色</button><button data-v="cream">奶油</button></div></div>
+                <p class="section-title">白黑粉主页</p>
+                <div id="hartBar" class="he-add"><button id="hartApply">＋ 一键套用「白黑粉」桌面</button><button id="hartMerge">⇲ 把多出来的页并回第 3 页</button><button id="hartUndo">↺ 恢复套用前的样子</button><button id="hartPlateBtn">▣ 图标底板：已开（点我关掉）</button></div>
+                <p class="section-title">添加小组件</p>
+                <div id="homeAddWidgets" class="he-add"></div>
+                <p class="section-title">主屏内容</p>
+                <div id="homeEditList"></div>
+            </div>
+        </div>
+        <div id="iconEditModal" class="modal-mask hidden" style="align-items:center;">
+            <div class="ui-dlg" style="padding:18px 16px 14px;">
+                <div class="icon-bg" id="iconEditPrev" style="margin:0 auto 12px;"></div>
+                <input id="iconEditName" type="text" class="input-text" placeholder="应用名称" maxlength="8" style="width:100%;box-sizing:border-box;margin-bottom:8px;">
+                <input id="iconEditText" type="text" class="input-text" placeholder="图标上的字符/表情（留空用默认）" maxlength="8" style="width:100%;box-sizing:border-box;margin-bottom:8px;">
+                <div style="display:flex;gap:8px;margin-bottom:10px;"><button id="iconEditImgBtn" class="btn-small" style="flex:1">上传图片</button><button id="iconEditClearImg" class="btn-small" style="flex:1">去掉图片</button></div>
+                <div class="ui-dlg-btns" style="margin:0 -16px -14px;"><button id="iconEditReset">恢复默认</button><button id="iconEditCancel">取消</button><button id="iconEditSave" class="ok">保存</button></div>
+            </div>
+        </div>
+
+        <!-- ========== 亲密空间 ========== -->
+        <div id="intimateApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 返回</button><span>亲密空间</span><span></span></div>
+            <div class="scroll-area padded">
+                <div class="char-picker-bar" id="intimatePicker">
+                    <span>互动角色</span>
+                    <select class="char-picker-select" id="intimateCharSelect"></select>
+                </div>
+                <div class="intimate-panel">
+                    <div class="intimate-avatar-area">
+                        <div class="intimate-avatar" id="intimateAvatar"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                        <div class="intimate-name" id="intimateName">--</div>
+                        <div class="intimate-level" id="intimateLevel">亲密度 Lv.1</div>
+                    </div>
+                    <div class="intimate-bar-wrap">
+                        <div class="intimate-bar"><div class="intimate-bar-fill" id="intimateFill"></div></div>
+                        <span class="intimate-pts" id="intimatePts">0 / 100</span>
+                    </div>
+                </div>
+                <div class="intimate-grid">
+                    <button class="intimate-btn" data-action="headpat"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V6.500a1.300 1.300 0 0 1 2.600 0V11M10.600 10V5a1.300 1.300 0 0 1 2.600 0v5.500M13.200 10.500V6a1.300 1.300 0 0 1 2.600 0v6M15.800 9.500a1.300 1.300 0 0 1 2.600 0V14c0 3.500-2.500 6-6 6-3 0-4.500-1.500-6-4l-1.500-3a1.300 1.300 0 0 1 2.200-1.300L8 13"/></svg></span><span class="ib-label">摸摸头</span></button>
+                    <button class="intimate-btn" data-action="kiss"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.500-4.600-7.500-10.300A4.200 4.200 0 0 1 12 7.200a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z"/></svg></span><span class="ib-label">亲一下</span></button>
+                    <button class="intimate-btn" data-action="hug"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.500-4.600-7.500-10.300A4.200 4.200 0 0 1 12 7.200a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z"/></svg></span><span class="ib-label">抱抱</span></button>
+                    <button class="intimate-btn" data-action="hold_hand"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c.5-3.3 2.8-5 5.5-5s5 1.700 5.500 5"/><path d="M15.500 5.700a3 3 0 0 1 0 5.600M17 14.300c2 .6 3.300 2.200 3.500 4.700"/></svg></span><span class="ib-label">牵手</span></button>
+                    <button class="intimate-btn" data-action="stare"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="ib-label">对视</span></button>
+                    <button class="intimate-btn" data-action="nuzzle"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.500" cy="10" r="1.800"/><circle cx="16.500" cy="10" r="1.800"/><circle cx="10.500" cy="6.500" r="1.800"/><circle cx="13.500" cy="6.500" r="1.800"/><path d="M12 12.500c-3 0-5 2.500-5 4.500 0 1.600 1.600 2 3 1.500 1.300-.5 2.700-.5 4 0 1.400.5 3-.1 3-1.500 0-2-2-4.500-5-4.500z"/></svg></span><span class="ib-label">蹭蹭</span></button>
+                    <button class="intimate-btn" data-action="pinch_cheek"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M8.500 14c1 1.600 2.200 2.300 3.500 2.300s2.500-.7 3.500-2.300"/><path d="M9 9.800h.01M15 9.800h.01"/></svg></span><span class="ib-label">捏脸</span></button>
+                    <button class="intimate-btn" data-action="back_lean"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></span><span class="ib-label">背靠背</span></button>
+                    <button class="intimate-btn" data-action="whisper"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.500" width="6" height="10" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/></svg></span><span class="ib-label">耳语</span></button>
+                    <button class="intimate-btn" data-action="forehead_kiss"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.500-4.600-7.500-10.300A4.200 4.200 0 0 1 12 7.200a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z"/></svg></span><span class="ib-label">额头吻</span></button>
+                    <button class="intimate-btn" data-action="lap_pillow"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></svg></span><span class="ib-label">膝枕</span></button>
+                    <button class="intimate-btn" data-action="poke"><span class="ib-icon"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l1.800 5.200 5.200 1.800-5.200 1.800L12 17.500l-1.800-5.200L5 10.500l5.200-1.800z"/><path d="M18.500 16.500v3M17 18h3"/></svg></span><span class="ib-label">戳一戳</span></button>
+                </div>
+                <button id="fullIntimateBtn" class="btn-primary">进入全屏亲密互动</button>
+                <div id="intimateReply" class="intimate-reply"></div>
+            </div>
+        </div>
+
+        <!-- ========== 测一测：塔罗互动 ========== -->
+        <div id="tarotApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 返回</button><span>测一测</span><span></span></div>
+            <div id="tarotRoot" class="scroll-area padded"></div>
+        </div>
+
+        <!-- ========== 心动小游戏 ========== -->
+        <div id="gamesApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 返回</button><span>心动小游戏</span><span></span></div>
+            <div class="scroll-area padded">
+                <div class="char-picker-bar" id="gamesPicker">
+                    <span>一起玩的TA</span>
+                    <select class="char-picker-select" id="gamesCharSelect"></select>
+                </div>
+                <p class="hint-line">和TA玩点小游戏，增进默契和心动值吧</p>
+                <div class="game-grid">
+                    <button class="game-card" onclick="openTruthDare()">
+                        <span class="game-ic" data-li="chat"></span>
+                        <span class="game-name">真心话大冒险</span>
+                        <span class="game-desc">抽一张，心跳一下</span>
+                    </button>
+                    <button class="game-card" onclick="openTacitQuiz()">
+                        <span class="game-ic" data-li="quiz"></span>
+                        <span class="game-name">默契问答</span>
+                        <span class="game-desc">看看你们有多懂彼此</span>
+                    </button>
+                <button class="game-card" onclick="openApp('flight')">
+                        <span class="game-ic"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l18-8-5.5 17-3.2-6.5L3 12z"/><path d="M12.3 14.5L21 4"/></svg></span>
+                        <span class="game-name">飞行棋</span>
+                        <span class="game-desc">恋爱飞行器 · 心动棋盘</span>
+                    </button>
+                </div>
+                <div id="gamesContent" class="content-text"></div>
+            </div>
+        </div>
+
+        <!-- ========== 飞行棋：角色互动棋局 ========== -->
+        <div id="flightApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="window.flightBack&&flightBack()">‹ 返回</button><span>飞行棋</span><button class="flight-history-shortcut" onclick="window.flightOpenHistory()">历史</button></div>
+            <div class="scroll-area padded">
+                <div class="char-picker-bar flight-picker"><span>一起玩的 TA</span><select class="char-picker-select" id="flightCharSelect"></select></div>
+                <div id="flightRoot"></div>
+            </div>
+        </div>
+
+        <!-- ========== 生活工具箱 ========== -->
+        <div id="toolkitApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 返回</button><span>生活</span><span></span></div>
+            <div class="scroll-area padded">
+                <div class="char-picker-bar" id="toolkitPicker">
+                    <span>互动角色</span>
+                    <select class="char-picker-select" id="toolkitCharSelect"></select>
+                </div>
+                <div class="seg" id="toolkitSeg">
+                    <button data-ttab="daily" class="on">日常</button>
+                    <button data-ttab="calendar">日历</button>
+                </div>
+                <div id="toolkitDaily" class="toolkit-pane">
+                    <div class="toolkit-grid">
+                        <button id="morningBtn" class="toolkit-btn"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.800"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/></svg></span>早安</button>
+                        <button id="nightBtn" class="toolkit-btn"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></svg></span>晚安</button>
+                        <button id="mealBtn" class="toolkit-btn"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.500v7a2 2 0 0 0 2 2v8M5 3.500v6M9 3.500v6M17 20.500v-17c-2.500 1.500-3 5-3 8h3"/></svg></span>一起吃饭</button>
+                        <button id="weatherBtn" class="toolkit-btn"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.500h10a4 4 0 0 0 .5-8 5.500 5.500 0 0 0-10.600 1.300A3.400 3.400 0 0 0 7 18.500z"/></svg></span>看天气</button>
+                        <button id="generatePhotoBtn" class="toolkit-btn"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.500l1.500-2h6l1.500 2H20v11H4z"/><circle cx="12" cy="13" r="3.300"/></svg></span>拍照片</button>
+                    </div>
+                    <div id="lifekitContent" class="content-text"></div>
+                    <div id="callContent" class="content-text"></div>
+                    <div id="albumContent" class="content-text"></div>
+                    <div id="diaryContent" class="content-text"></div>
+                </div>
+                <div id="toolkitCalendar" class="toolkit-pane hidden">
+                    <div class="toolkit-grid">
+                        <button id="buyGiftBtn" class="toolkit-btn"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="9" width="16" height="11" rx="1.500"/><path d="M3 9h18v-2.500H3zM12 6.500V20M12 6.500c-1-3-4.500-3.500-4.500-1.300 0 1.500 2 1.300 4.500 1.300zM12 6.500c1-3 4.500-3.500 4.500-1.300 0 1.500-2 1.300-4.500 1.300z"/></svg></span>TA的礼物</button>
+                    </div>
+                    <div id="calendarContent" class="content-text"></div>
+                    <div id="shoppingContent" class="content-text"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== 世界书（多本） ========== -->
+        <div id="worldbookApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="wbBack()">‹ 返回</button><span id="wbTitle">世界书</span><span></span></div>
+            <div class="scroll-area padded">
+                <div id="wbListPane">
+                    <p class="hint-line">每本世界书是一个独立的世界。角色可以绑定一本或多本，群聊也可以单独选择</p>
+                    <div id="wbList"></div>
+                    <button id="wbNewBtn" class="btn-primary">＋ 新建世界书</button>
+                    <button id="wbImportBtn" class="btn-secondary">导入世界书文件</button>
+                    <input type="file" id="wbImportFile" accept=".txt,.md,.markdown,.json,.docx,.xml,.csv,.rtf,.html,.htm,.text,text/plain,text/markdown,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple style="display:none;">
+                    <button id="wbImportAnyBtn" class="btn-secondary">选不到文件？换「任意类型」再选</button>
+                    <button id="wbPasteBtn" class="btn-secondary">粘贴文字导入（完全不用选文件）</button>
+                    <label class="hint-line" style="display:flex;align-items:center;gap:6px;margin:4px 2px 8px;flex-wrap:wrap;">导入 JSON 时跳过少于 <input type="number" id="wbMinLen" min="0" max="200" value="12" inputmode="numeric" style="width:56px;padding:2px 6px;"> 字的词条（如「简介如下」；填 0 = 全部导入）</label>
+                    <label class="hint-line" style="display:flex;align-items:center;gap:6px;margin:4px 2px 8px;"><input type="checkbox" id="wbSplitChk"> 导入时按标题 / 标签拆成多条词条（不勾 = 整份文件是一条完整词条）</label>
+                    <label class="hint-line" style="display:flex;align-items:center;gap:6px;margin:4px 2px 8px;"><input type="checkbox" id="wbHitChk" checked> 聊天时提示「这次带入了几本世界书」（带入情况有变化才提示）</label>
+                    <div id="wbPasteBox" class="hidden">
+                        <input id="wbPasteName" class="input-text" placeholder="世界书名字（可不填）" autocomplete="off">
+                        <textarea id="wbPasteText" class="input-textarea" style="min-height:140px;" placeholder="把世界书的文字整段粘贴到这里（txt / md / json 的内容都行）..."></textarea>
+                        <button id="wbPasteGo" class="btn-primary">导入这段文字</button>
+                    </div>
+                    <p class="hint-line">支持：Word / txt / md / json 文件，可以一次选多个。作者发的那种「说明 + 以下复制 + &lt;xml 指令块&gt;」会自动识别：说明里写的「常驻 / 角色设定后 / 优先级高」会直接套用，指令块整段保留为一条词条；用「# 标题」「【标题】」分段的文档会拆成多条。导入后可以在词条里再改。</p>
+                </div>
+                <div id="wbEditPane" class="hidden">
+                    <div id="wbNameRow">
+                        <p class="section-title">世界书名称</p>
+                        <input id="wbName" type="text" class="input-text" placeholder="如：校园日常 / 末世求生" maxlength="20">
+                    </div>
+                    <div id="wbBindBox">
+                        <p class="section-title">使用这个世界的角色（可多选）</p>
+                        <div id="wbBindChars" class="chips"></div>
+                    </div>
+                    <p class="section-title">世界观</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>世界类型</span><select id="wbType"></select></div>
+                        <div class="ui-row"><span>时代背景</span><select id="wbEra"></select></div>
+                        <div class="ui-row"><span>主要地点</span><input id="wbPlace" class="wb-input" type="text" placeholder="如：上海 / 学校"></div>
+                    </div>
+                    <p class="section-title">故事基调（可多选）</p>
+                    <div id="wbTone" class="chips"></div>
+                    <details id="wbAdvanced" class="wb-adv"><summary>角色与关系设定（可选）</summary>
+                    <p class="hint-line">这些内容在「创建人物」里已经填过的话，这里不用再填；只想给这个世界单独补充时再展开。</p>
+                    <p class="section-title">TA 的存在</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>存在方式</span><select id="wbExist"></select></div>
+                        <div class="ui-row"><span>对自己的认知</span><select id="wbAware"></select></div>
+                        <div class="ui-row"><span>在一起的日期</span><input id="wbSince" class="wb-input" type="date"></div>
+                        <div class="ui-row"><span>我的生日</span><input id="wbMyBirthday" class="wb-input" type="text" placeholder="如：3月8日"></div>
+                    </div>
+                    <p class="section-title">你和TA的关系</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>我的身份</span><input id="wbMe" class="wb-input" type="text" placeholder="如：转学生 / 公子"></div>
+                        <div class="ui-row"><span>关系阶段</span><select id="wbStage"></select></div>
+                        <div class="ui-row"><span>相识方式</span><select id="wbMeet"></select></div>
+                        <div class="ui-row"><span>我叫TA</span><input id="wbCallTa" class="wb-input" type="text" placeholder="如：宝贝"></div>
+                        <div class="ui-row"><span>TA叫我</span><input id="wbCallMe" class="wb-input" type="text" placeholder="如：笨蛋"></div>
+                    </div>
+                    <p class="section-title">相处倾向</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>主动程度</span><select id="wbDInit"></select></div>
+                        <div class="ui-row"><span>黏人程度</span><select id="wbDClingy"></select></div>
+                        <div class="ui-row"><span>吃醋程度</span><select id="wbDJealous"></select></div>
+                        <div class="ui-row"><span>浪漫程度</span><select id="wbDRomantic"></select></div>
+                        <div class="ui-row"><span>情绪外露程度</span><select id="wbDEmotive"></select></div>
+                    </div>
+                    <p class="section-title">亲密尺度</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>互动尺度</span><select id="wbIntimate"></select></div>
+                    </div>
+                    <p class="section-title">TA 的日常</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>起床时间</span><input id="wbWake" class="wb-input" type="text" placeholder="如：7:30"></div>
+                        <div class="ui-row"><span>睡觉时间</span><input id="wbSleep" class="wb-input" type="text" placeholder="如：23:30"></div>
+                        <div class="ui-row"><span>所在城市</span><input id="wbCity" class="wb-input" type="text" placeholder="如：上海"></div>
+                    </div>
+                    </details>
+                    <p class="section-title">世界规则与禁忌</p>
+                    <textarea id="wbRules" class="input-textarea" placeholder="特别的规则..."></textarea>
+                    <textarea id="wbForbid" class="input-textarea" placeholder="不希望出现的内容..."></textarea>
+                    <p class="section-title">重要设定词条</p>
+                    <p class="hint-line">每条词条可以设置：什么时候生效（常驻 / 关键词 / 正则）、放在哪里（设定区，或按深度插入聊天记录）、在哪种场景生效（线上聊天 / 线下剧情）。</p>
+                    <div id="wbEntries"></div>
+                    <div class="entry-add" id="wbEntryForm">
+                        <p class="hint-line" id="wbEntryMode0" style="margin:0 0 6px;"></p>
+                        <select id="wbEntryCat" class="input-text"></select>
+                        <input id="wbEntryKey" type="text" class="input-text" placeholder="词条名（如：林夏 / 咖啡馆 / 约定）">
+                        <textarea id="wbEntryText" class="input-textarea" placeholder="词条内容"></textarea>
+                        <div class="we-grid">
+                            <label>触发方式<select id="wbEntryMode" class="input-text"><option value="const">常驻（一直生效）</option><option value="key">关键词（聊到才生效）</option><option value="regex">正则（规则匹配）</option></select></label>
+                            <label>生效场景<select id="wbEntryScene" class="input-text"><option value="both">线上线下都用</option><option value="online">只在线上聊天</option><option value="offline">只在线下剧情</option></select></label>
+                            <label>放在哪里<select id="wbEntryPos" class="input-text"><option value="system">设定区（默认）</option><option value="depth">按深度插入聊天记录</option></select></label>
+                            <label id="wbDepthWrap" style="display:none;">插入深度<input id="wbEntryDepth" type="number" min="1" max="40" value="4" class="input-text"></label>
+                            <label>优先级（越大越靠前）<input id="wbEntryPrio" type="number" value="100" class="input-text"></label>
+                        </div>
+                        <input id="wbEntryKeys" type="text" class="input-text" placeholder="触发词（用逗号隔开）">
+                        <p class="hint-line" id="wbEntryHint"></p>
+                        <button id="wbAddEntryBtn" class="btn-small">＋ 添加词条</button>
+                        <button id="wbCancelEditBtn" class="btn-small" style="display:none;">取消修改</button>
+                        <button id="wbEntryImportBtn" class="btn-small">从文件导入词条</button>
+                        <input type="file" id="wbEntryFile" accept=".txt,.md,.markdown,.json,.docx,.xml,.csv,.rtf,.html,.htm,.text,text/plain,text/markdown,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple style="display:none;">
+                    </div>
+                    <div class="entry-add" id="wbTestBox">
+                        <p class="hint-line" style="margin:0 0 6px;">试一试：输入一句话，看看哪些词条会生效</p>
+                        <input id="wbTestInput" type="text" class="input-text" placeholder="比如：今天去咖啡馆见林夏">
+                        <button id="wbTestBtn" class="btn-small">测试</button>
+                        <div id="wbTestOut"></div>
+                    </div>
+                    <p class="section-title">回复风格</p>
+                    <div class="cell-group">
+                        <div class="ui-row"><span>回复长度</span><select id="wbLen"></select></div>
+                        <div class="ui-row"><span>动作描写</span><select id="wbAction"></select></div>
+                        <div class="ui-row"><span>颜文字</span><select id="wbKaomoji"></select></div>
+                    </div>
+                    <p class="section-title">开场白与说话示范</p>
+                    <textarea id="wbGreeting" class="input-textarea" placeholder="开场白：第一次打开和TA的聊天时，TA 会先说这段话（可用 {{user}} 代表你的昵称，{{char}} 代表TA的名字）"></textarea>
+                    <textarea id="wbSamples" class="input-textarea" placeholder="说话示范：写几句TA平时的语气，比如&#10;我：今天好累&#10;TA：过来，肩膀借你。累了就别硬撑，嗯？"></textarea>
+                    <p class="section-title">自由补充</p>
+                    <textarea id="wbFree" class="input-textarea" placeholder="其他设定..."></textarea>
+                    <p id="wbStats" class="hint-line"></p>
+                    <button id="saveWorldbookBtn" class="btn-primary">保存</button>
+                    <button id="wbExportBtn" class="btn-secondary">导出这本世界书（JSON）</button>
+                    <button id="wbCopyBtn" class="btn-secondary hidden">复制一份</button>
+                    <button id="wbDeleteBtn" class="btn-danger hidden">删除这本世界书</button>
+                    <p id="worldbookStatus" class="status-text"></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== 主题与美化 ========== -->
+        <div id="themeApp" class="app-screen hidden">
+            <div class="app-header">
+                <button onclick="goHome()">‹ 返回</button>
+                <span>主题与美化</span>
+                <button id="uiResetBtn" class="hdr-btn">重置</button>
+            </div>
+            <div class="scroll-area padded">
+                <button class="btn-secondary" onclick="openChatBgModal('all')" style="margin-bottom:10px;">聊天背景 / 气泡样式（iMessage 或经典）</button>
+                <p class="section-title">气泡预览</p>
+                <div class="preview-chat">
+                    <div class="message ai-message">
+                        <div class="avatar-small"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                        <div class="bubble-wrapper"><div class="bubble">这是对方的气泡</div></div>
+                    </div>
+                    <div class="message user-message">
+                        <div class="avatar-small"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                        <div class="bubble-wrapper"><div class="bubble">这是我的气泡~</div></div>
+                    </div>
+                </div>
+
+                <p class="section-title">① 整体风格（点一下，桌面和所有页面一起换）</p>
+                <div class="sty-grid" id="styGrid">
+                    <div class="sty-card" data-sty="cream" onclick="setTheme('cream')"><div class="sty-sw" style="background:linear-gradient(135deg,#f8f2ea,#f2c4cf 55%,#c3d3e2)"></div><b>奶油日系（默认）</b><small>奶油白 · 淡粉 · 雾霾蓝，毛玻璃</small></div>
+                    <div class="sty-card" data-sty="mpb" onclick="setTheme('mpb')"><div class="sty-sw" style="background:linear-gradient(135deg,#fff 40%,#f3a6bd 70%,#18181b)"></div><b>白黑粉 · 简约</b><small>白底 · 墨黑 · 樱粉，配花体与颜文字</small></div>
+                    <div class="sty-card" data-sty="mono monodark" onclick="setTheme('monodark')"><div class="sty-sw" style="background:linear-gradient(135deg,#8a8f9a,#2a2d34 60%,#121418)"></div><b>液态玻璃 · 深色</b><small>雨窗壁纸，iOS 风</small></div>
+                    <div class="sty-card" data-sty="mono" onclick="setTheme('mono')"><div class="sty-sw" style="background:linear-gradient(135deg,#fff 50%,#2c2c30 50%)"></div><b>黑白浅色</b><small>简洁黑白</small></div>
+                    <div class="sty-card" data-sty="pinkblack" onclick="setTheme('pinkblack')"><div class="sty-sw" style="background:linear-gradient(135deg,#ff8fab,#1c1c20)"></div><b>粉黑</b><small>粉色点缀 + 黑</small></div>
+                    <div class="sty-card" data-sty="dark" onclick="setTheme('dark')"><div class="sty-sw" style="background:#2d2d2d"></div><b>暗黑</b><small>纯深色</small></div>
+                </div>
+                <p class="section-title">② 单色主题色（浅色底 + 一种强调色）</p>
+                <div class="theme-palette">
+                    <div class="theme-dot" data-n="粉" onclick="setTheme('pink')" style="--dot:#ffb7c5;"></div>
+                    <div class="theme-dot" data-n="蓝" onclick="setTheme('blue')" style="--dot:#a8d8ea;"></div>
+                    <div class="theme-dot" data-n="绿" onclick="setTheme('green')" style="--dot:#b5ead7;"></div>
+                    <div class="theme-dot" data-n="紫" onclick="setTheme('purple')" style="--dot:#c7ceea;"></div>
+                    <div class="theme-dot" data-n="橙" onclick="setTheme('orange')" style="--dot:#ffd4a8;"></div>
+                    <div class="theme-dot" data-n="红" onclick="setTheme('red')" style="--dot:#f8a5a5;"></div>
+                    <div class="theme-dot" data-n="薄荷" onclick="setTheme('mint')" style="--dot:#a8e6cf;"></div>
+                </div>
+                <div class="custom-color-row">
+                    <span>自定义主题色</span>
+                    <input type="color" id="customThemeColor" value="#ff8fab">
+                    <button id="applyCustomThemeBtn" class="btn-small">应用</button>
+                </div>
+
+                <p class="section-title">③ 桌面壁纸</p>
+                <div id="wallpaperOptions" class="wallpaper-options"></div>
+                <input type="file" id="uiWallpaperInput" accept="image/*" style="display:none;">
+                <button id="uiWallpaperUploadBtn" class="btn-secondary">上传自己的壁纸</button>
+                <p class="section-title">③-3 全局壁纸（App 页面背景）</p>
+                <div id="gwpBox">
+                    <div id="gwpMode" class="seg tn-seg"><button type="button" data-v="off">关闭</button><button type="button" data-v="desktop">同桌面壁纸</button><button type="button" data-v="custom">自己的图</button></div>
+                    <div id="gwpPreview" class="gwp-prev"></div>
+                    <input type="file" id="gwpFile" accept="image/*" style="display:none;">
+                    <div class="cell-group"><div class="ui-row"><span>遮罩浓度</span><input type="range" id="gwpVeil" min="0" max="85" value="45"><span class="ui-val" id="gwpVeilVal">45</span></div></div>
+                    <button type="button" id="gwpUpload" class="btn-secondary">上传全局壁纸</button>
+                    <button type="button" id="gwpClear" class="btn-secondary" style="display:none">清除全局壁纸</button>
+                    <p class="hint-line">铺在微信、通讯录、设置等页面的空白处；聊天室用它自己的聊天背景，不受影响。</p>
+                </div>
+
+
+                <p class="section-title">③-2 锁屏（颜色、组件、壁纸）</p>
+                <div class="cell-group">
+                    <div class="ui-row"><span>锁屏文字颜色</span><input type="color" id="uiLockColor" value="#ffffff"></div>
+                    <div class="ui-row"><div id="lockColorSwatches" class="lk-swatches"></div></div>
+                    <div class="ui-row"><span>锁屏字体</span>
+                        <select id="uiLockFont">
+                            <option value="apple">苹果粗体</option>
+                            <option value="thin">纤细体（原来的）</option>
+                            <option value="round">圆润体</option>
+                            <option value="serif">衬线体</option>
+                            <option value="mono">等宽体</option>
+                            <option value="app">跟随全局字体</option>
+                        </select>
+                    </div>
+                    <div class="ui-row"><span>时间字号</span><input type="range" id="uiLockTimeSize" min="48" max="96" value="78"><span class="ui-val" id="uiLockTimeSizeVal">78</span></div>
+                    <div class="ui-row"><span>显示天气组件</span><input type="checkbox" id="uiLockWeather" checked></div>
+                    <div class="ui-row"><span>显示角色组件</span><input type="checkbox" id="uiLockChar" checked></div>
+                    <div class="ui-row"><span>显示「点击解锁」</span><input type="checkbox" id="uiLockHint" checked></div>
+                    <div class="ui-row"><span>状态栏显示电量数字</span><input type="checkbox" id="uiSbPct" checked></div>
+                </div>
+                <div id="lockWpPreview" class="lock-wp-preview"></div>
+                <input type="file" id="uiLockWpInput" accept="image/*" style="display:none;">
+                <button id="uiLockWpUploadBtn" class="btn-secondary">上传锁屏壁纸（单独于桌面）</button>
+                <button id="uiLockWpClearBtn" class="btn-secondary">锁屏壁纸跟随桌面</button>
+                <button id="uiLockColorResetBtn" class="btn-secondary">锁屏文字颜色恢复默认</button>
+
+                <p class="section-title">④ 自定义 CSS · 主题工坊（导入别人分享的整套美化）</p>
+                <div class="cell-group">
+                    <div class="ui-row"><span>启用自定义 CSS</span><input type="checkbox" id="uiCssOn" checked></div>
+                    <div class="ui-row" style="display:block"><textarea id="uiCssText" class="input-text" rows="8" spellcheck="false" placeholder="把别人给你的 CSS 粘贴到这里，会立刻生效。&#10;例如：.lock-time{color:#fff}" style="width:100%;box-sizing:border-box;font-family:Consolas,monospace;font-size:12px;"></textarea></div>
+                </div>
+                <input type="file" id="uiCssFile" accept=".css,text/css,.txt" style="display:none;">
+                <button id="uiCssImportBtn" class="btn-secondary">导入 .css 文件</button>
+                <button id="uiCssTplBtn" class="btn-secondary">📋 模板片段（点一块加一块，不会写 CSS 也能改）</button>
+                <button id="uiCssClearBtn" class="btn-secondary">清空自定义 CSS</button>
+                <p class="dd-tip" style="font-size:12px;opacity:.7;margin:6px 4px 14px">写坏了界面乱掉的话：在网址后面加 ?nocss=1 打开，就会暂时不加载自定义 CSS。保存到「我的主题」时会一起存进去、一起导出。</p>
+
+                <p class="section-title">⑤ 聊天气泡（颜色、圆角、字号）</p>
+                <div class="cell-group">
+                    <div class="ui-row"><span>我的气泡颜色</span><input type="color" id="uiMyBubble" value="#ff8fab"></div>
+                    <div class="ui-row"><span>对方气泡颜色</span><input type="color" id="uiAiBubble" value="#ffffff"></div>
+                    <div class="ui-row"><span>聊天背景色</span><input type="color" id="uiChatBg" value="#f6f3f5"></div>
+                    <div class="ui-row"><span>气泡圆角</span><input type="range" id="uiBubbleRadius" min="4" max="26" value="18"><span class="ui-val" id="uiBubbleRadiusVal">18</span></div>
+                    <div class="ui-row"><span>聊天字号</span><input type="range" id="uiFontSize" min="12" max="20" value="15"><span class="ui-val" id="uiFontSizeVal">15</span></div>
+                </div>
+
+                <p class="section-title">头像与图标</p>
+                <div class="cell-group">
+                    <div class="ui-row"><span>头像大小</span><input type="range" id="uiAvatarSize" min="30" max="60" value="42"><span class="ui-val" id="uiAvatarSizeVal">42</span></div>
+                    <div class="ui-row"><span>头像形状</span>
+                        <select id="uiAvatarShape">
+                            <option value="round">圆形</option>
+                            <option value="squircle">圆角方形</option>
+                            <option value="square">直角方形</option>
+                        </select>
+                    </div>
+                    <div class="ui-row"><span>桌面图标圆角</span><input type="range" id="uiIconRadius" min="6" max="30" value="18"><span class="ui-val" id="uiIconRadiusVal">18</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========== 设置 ========== -->
+        <div id="settingsApp" class="app-screen hidden">
+            <div class="app-header"><button onclick="goHome()">‹ 返回</button><span>设置</span><span></span></div>
+            <div class="scroll-area padded">
+                <p class="section-title">API 设置</p>
+                <input id="inputApiUrl" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="API 地址，例：https://api.deepseek.com/v1" class="input-text">
+                <p id="apiUrlHint" class="api-hint"></p>
+                <div class="api-examples"><span>常用示例（点一下填入地址）</span><div id="apiExamples"></div></div>
+                <p class="hint-line">只填到 <b>/v1</b> 或只填域名就行，保存时会自动补成 …/chat/completions；中转站给的地址直接粘贴进来即可。</p>
+                <input id="inputApiKey" type="password" name="api-key-xsj" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="API Key" class="input-text">
+                <p id="apiKeyHint" class="api-hint"></p>
+                <input id="inputModel" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="模型名称（不会填？点下面「获取模型列表」选）" class="input-text">
+                <button id="fetchModelsBtn" type="button" class="btn-secondary">拉取模型（按用途 / 厂商分类，点选即可）</button>
+                <p class="hint-line">🌿 小提醒：聊天尽量选<b>不带「思考 / 推理」</b>的模型（名字里常带 thinking、reasoner、r1、o1 / o3 这类字样）。带思考链的模型偶尔会把思考过程当成回复发出来，回得也更慢一些，换成普通版本会稳很多～</p>
+                <div id="modelPicker" class="model-picker hidden">
+                    <input id="mpSearch" type="search" class="input-text" placeholder="搜索模型名" autocapitalize="off" autocorrect="off" spellcheck="false">
+                    <div class="mp-meta"><span id="mpMeta"></span><label><input type="checkbox" id="mpChat" checked> 只显示聊天模型</label></div>
+                    <div id="mpList" class="mp-list"></div>
+                </div>
+                <button id="saveApiBtn" class="btn-primary" style="margin-top:10px;">保存</button>
+                <button id="testApiBtn" class="btn-secondary" style="margin-top:6px;">测试连接</button>
+                <p id="apiStatus" class="status-text"></p>
+
+                <p class="section-title">接口预设（存起来，一键切换）</p>
+                <div class="cell-group"><div id="apiPresetList"></div></div>
+                <button id="apiPresetSave" type="button" class="btn-secondary">把当前接口存为预设</button>
+                <p class="hint-line">先在上面填好地址 / Key / 模型并点「保存」，再点这里存起来。以后在下面「聊天设置 → 聊天接口预设」里就能快速切换，有的人设和某个模型不搭时很方便。预设里的 Key 不会进备份导出。</p>
+
+                <p class="section-title">悬浮窗（随时切换接口预设）</p>
+                <div class="cell-group">
+                    <div class="cell-item"><span>显示悬浮窗</span><input type="checkbox" id="xfOn" class="ios-switch"></div>
+                    <div id="xfOpts" style="display:none">
+                        <div class="cell-item"><span>显示在哪</span><select id="xfWhere" class="input-text" style="width:auto;margin:0"><option value="chat">只在聊天窗口里</option><option value="home">只在桌面</option><option value="all">所有页面</option></select></div>
+                        <div class="cell-item"><span>样式</span><select id="xfStyle" class="input-text" style="width:auto;margin:0"><option value="dot">圆点（最小）</option><option value="name">预设名字</option><option value="full">名字 + 模型</option></select></div>
+                        <div class="cell-item"><span>大小</span><select id="xfSize" class="input-text" style="width:auto;margin:0"><option value="s">小</option><option value="m">中</option></select></div>
+                        <div class="cell-item"><span>质感</span><select id="xfLook" class="input-text" style="width:auto;margin:0"><option value="solid">实色</option><option value="glass">毛玻璃</option></select></div>
+                        <div class="cell-item"><span>颜色</span><span style="display:flex;align-items:center;gap:8px"><input type="color" id="xfColor" class="cs-color"><button type="button" id="xfColorClr" class="btn-secondary" style="margin:0;width:auto;padding:5px 10px;font-size:12px">跟随主题色</button></span></div>
+                        <div class="cell-item"><span>缩进去后的透明度 <b id="xfOpV">55</b>%</span><input type="range" id="xfOp" min="25" max="100" step="5" style="width:42%"></div>
+                    </div>
+                </div>
+                <button id="xfPosReset" type="button" class="btn-secondary">把悬浮窗位置恢复默认</button>
+                <p class="hint-line">默认关闭。开了以后是边上一个很小的按钮，停几秒会自己缩进去一半；点一下展开预设列表，直接点就切换；按住拖动可以换位置，松手自动贴边；打字时会自动藏起来，不挡输入框。在某个角色的聊天里，面板上可以选「全局」或「仅 TA」。</p>
+
+                <p class="section-title">屏幕与桌面</p>
+                <div class="cell-group">
+                    <div class="cell-item" onclick="window.xsjInstall&&xsjInstall()"><span>添加到桌面（全屏像 App 一样打开）</span><span style="opacity:.5">›</span></div>
+                    <div class="cell-item"><span>显示顶部状态栏（时间 / 电量）</span><input type="checkbox" id="sbToggle" class="ios-switch" checked></div>
+                    <div class="cell-item hh-item"><span>状态栏高度</span><div class="hh-ctl"><input type="range" id="sbAddRange" min="0" max="40" step="1" value="0"><b id="sbAddVal">标准</b></div></div>
+                    <div class="cell-item hh-item"><span>顶栏高度</span><div class="hh-ctl"><input type="range" id="hdHRange" min="40" max="72" step="1" value="40"><b id="hdHVal">标准</b></div></div>
+                    <div class="cell-item" id="hhReset" style="cursor:pointer"><span>状态栏 / 顶栏高度恢复默认</span><span style="opacity:.5">›</span></div>
+                    <div class="cell-item"><span>屏幕适配</span><select id="viewModeSel" class="input-text" style="width:auto;margin:0"><option value="auto">自动（推荐）</option><option value="full">强制全屏</option><option value="frame">手机外框</option></select></div>
+                </div>
+
+                <p class="section-title">夜间模式</p>
+                <div class="cell-group">
+                    <div class="cell-item"><span>夜间模式</span><select id="nightModeSel" class="input-text" style="width:auto;margin:0"><option value="off">关闭</option><option value="auto">自动（按时间）</option><option value="system">跟随系统</option><option value="on">一直开启</option></select></div>
+                    <div class="cell-item" id="nightTimeRow" style="display:none"><span>自动时段</span><span class="night-time"><input type="time" id="nightFrom" value="22:00"><span>~</span><input type="time" id="nightTo" value="07:00"></span></div>
+                    <p class="hint-line" id="nightState" style="margin:8px 14px 10px"></p>
+                </div>
+
+                <p class="section-title">卡片美化（转账 / 红包 / 位置 / 语音条）</p>
+                <div class="cell-group" id="csBox">
+                    <div class="cell-item"><span>要美化哪张卡片</span><select id="csType" class="input-text" style="width:auto;margin:0"><option value="transfer">转账</option><option value="redpacket">红包</option><option value="location">位置</option><option value="voice">语音条</option></select></div>
+                    <div class="cs-preview" id="csPreview"></div>
+                    <div class="cell-item"><span>风格</span><select id="csStyle" class="input-text" style="width:auto;margin:0"><option value="default">默认（原样）</option><option value="gradient">渐变</option><option value="solid">纯色</option><option value="outline">描边</option><option value="glass">磨砂</option></select></div>
+                    <div class="cs-swatches" id="csSw"></div>
+                    <div class="cell-item"><span>颜色 1</span><input type="color" id="csC1" class="cs-color"></div>
+                    <div class="cell-item"><span>颜色 2（渐变用）</span><input type="color" id="csC2" class="cs-color"></div>
+                    <div class="cell-item"><span>文字颜色</span><input type="color" id="csTx" class="cs-color"></div>
+                    <div class="cell-item" id="csIcRow"><span>小图标（可填表情 / 符号，留空=原样）</span><input type="text" id="csIc" class="input-text" maxlength="6" placeholder="如 💌" style="width:84px;margin:0;text-align:center"></div>
+                    <div class="cell-item"><span>圆角 <b id="csRV">14</b></span><input type="range" id="csR" min="4" max="28" step="1" style="width:42%"></div>
+                </div>
+                <button id="csReset" type="button" class="btn-secondary">恢复这张卡片的默认样式</button>
+                <p class="hint-line">改的是聊天里已经发出去的和以后发的所有同类卡片，随时可以改回来。</p>
+
+                <p class="section-title">聊天设置</p>
+                <div class="cell-group">
+                    <div class="cell-item"><span>聊天接口预设</span><select id="chatPresetSel" class="input-text" style="width:auto;margin:0"></select></div>
+                    <div class="cell-item"><span>TA 买东西 / 点外卖的通知</span><select id="taBuyModeSel" class="input-text" style="width:auto;margin:0"><option value="card">弹出卡片（不进聊天）</option><option value="chat">发到聊天里</option></select></div>
+                    <div class="cell-item"><span>流式输出（边生成边显示）</span><input type="checkbox" id="chatStreamToggle" class="ios-switch"></div>
+                    <div class="cell-item"><span>分段连发（像真人发多条）</span><input type="checkbox" id="chatSplitToggle" class="ios-switch"></div>
+                    <div class="cell-item"><span>显示 TA 的思考过程（模型有输出才显示）</span><input type="checkbox" id="chatThinkToggle" class="ios-switch"></div>
+                    <div class="cell-item"><span>思考过程默认展开</span><input type="checkbox" id="chatThinkOpenToggle" class="ios-switch"></div>
+                    <p class="hint-line" style="margin:-2px 2px 6px;">只有会输出思考的模型才看得到：DeepSeek-R1 / reasoner、Qwen3 / QwQ、GLM / Kimi 的思考版、OpenRouter 的 reasoning 模型，或者把 &lt;think&gt; 写在回复里的。普通聊天模型没有思考可显示。这是模型的思考（常在分析怎么演这个角色，可能是英文），不是角色的心声。</p>
+                    <div class="cell-item"><span>TA 识图方式</span><select id="visionMode" class="input-text" style="width:auto;margin:0"><option value="main">用聊天模型直接看（需支持视觉）</option><option value="sep">用单独的识图接口</option><option value="off">不识图</option></select></div>
+                    <div id="visionSep" style="display:none"><div class="cell-item"><span>识图接口地址</span><input id="visionUrl" class="input-text" style="width:58%;margin:0" placeholder="留空=同聊天接口"></div><div class="cell-item"><span>识图 Key</span><input id="visionKey" type="password" class="input-text" style="width:58%;margin:0" placeholder="留空=同聊天 Key"></div><div class="cell-item"><span>识图模型</span><input id="visionModel" class="input-text" style="width:58%;margin:0" placeholder="如 gpt-4o-mini / gemini-1.5-flash"></div><p class="hint-line">聊天模型不支持看图时，用这里一个能看图的模型先把图片“看”成文字，再交给 TA 回应，TA 之后还会记得图里有什么。</p></div>
+                    <div class="cell-item"><span>发送方式</span><select id="sendModeSel" class="input-text" style="width:auto;margin:0"><option value="live">发一条回一条（现在这样）</option><option value="idle">停顿几秒后一起回</option><option value="manual">我点「让TA回复」才回</option></select></div>
+                    <div class="cell-item"><span>TA 回多条时的速度</span><select id="replyPaceSel" class="input-text" style="width:auto;margin:0"><option value="fast">很快（一次全出来）</option><option value="natural">自然（默认）</option><option value="slow">慢一点</option><option value="slower">很慢（更像真人在打字）</option></select></div>
+                    <div class="cell-item" id="sendIdleRow" style="display:none"><span>停顿多久后回复 <b id="sendIdleV">6</b> 秒</span><input type="range" id="sendIdle" min="2" max="30" step="1" style="width:42%"></div>
+                    <p class="hint-line" style="margin:-2px 2px 6px;">点聊天里的气泡可以复制、引用、撤回（2分钟内）、编辑、删除，最后一组 TA 的消息还能重新生成。TA 也会引用你的话、撤回消息。</p>
+                    <div class="cell-item"><span>时间感知</span><select id="timeSenseSel" class="input-text" style="width:auto;margin:0"><option value="full">完整</option><option value="natural">自然</option><option value="quiet">安静</option><option value="off">关闭</option></select></div>
+                    <p class="hint-line" id="timeSenseHint" style="margin:-2px 2px 6px;"></p>
+                    <div class="cell-item"><span>核对转账 / 红包 / 图片（以系统卡片为准）</span><input type="checkbox" id="strictToggle" class="ios-switch"></div>
+                    <div class="cell-item"><span>括号内容不盲信（关掉＝括号里写的 TA 直接当真）</span><input type="checkbox" id="bracketToggle" class="ios-switch"></div>
+                    <div class="cell-item"><span>活人感模式（更像真人聊天）</span><input type="checkbox" id="chatLiveToggle" class="ios-switch"></div>
+                    <div class="cell-item" id="liveEditBtn" style="cursor:pointer"><span>查看 / 自定义活人感指令</span><span style="color:var(--text-sub)">›</span></div>
+                    <div class="cell-item"><span>回复随机度 <small id="chatTempVal" style="color:var(--text-sub)">1</small></span><input type="range" id="chatTempRange" min="0.4" max="1.4" step="0.1" style="width:42%"></div>
+                    <div class="cell-item"><span>回复最大 token <small style="color:var(--text-sub)">（留空 = 不限）</small></span><input type="number" id="maxTokInput" min="0" max="200000" step="100" inputmode="numeric" placeholder="不限" class="input-text" style="width:90px;margin:0;text-align:right"></div>
+                    <p class="hint-line" style="margin:-2px 2px 6px;">聊天记录很长时，如果经常出现「请求失败 / 生成失败」，可以填一个上限（例如 2000~4000）。对所有 AI 请求生效；写同人文这类长内容时要调大，或清空。</p>
+                </div>
+                <p class="section-title">TA 发照片</p>
+                <div class="cell-group">
+                    <div class="cell-item"><span>照片的呈现方式</span><select id="imgGenMode" class="input-text" style="width:auto;margin:0"><option value="card">文字照片卡（不耗额度）</option><option value="free">免费在线生图</option><option value="api">我自己的生图接口</option></select></div>
+                    <div class="cell-item"><span>允许 TA 主动发照片</span><input type="checkbox" id="imgGenAuto" class="ios-switch"></div>
+                </div>
+                <p class="section-title" style="margin-top:6px">照片提示词</p>
+                <input id="imgGenSuf" type="text" placeholder="固定画风 / 提示词（每张照片都会带上，如：胶片质感，日系清透）" class="input-text">
+                <input id="imgGenNeg" type="text" placeholder="不想出现的内容（如：文字水印，多余的手指）" class="input-text">
+                <div id="imgGenPresets" style="display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 6px"></div>
+                <div class="cell-group"><div class="cell-item" id="imgGenTpl" style="cursor:pointer"><span>一键套用「人物一致性」模板</span><span style="color:var(--text-sub)">›</span></div><div class="cell-item" id="imgGenPreview" style="cursor:pointer"><span>预览最终发给生图的提示词</span><span style="color:var(--text-sub)">›</span></div></div>
+                <p class="hint-line">想让 TA 的脸每次都差不多：到某个聊天的「•••」详情里，给这个角色填「外貌描述」，还可以上传一张「参考图」。</p>
+                <div id="imgGenApiBox" class="hidden">
+                    <input id="imgGenUrl" type="text" placeholder="生图接口地址（如 https://xxx/v1，留空则不生图）" class="input-text">
+                    <input id="imgGenKey" type="password" autocomplete="new-password" placeholder="生图 Key（留空沿用聊天 Key）" class="input-text">
+                    <input id="imgGenModel" type="text" placeholder="生图模型名（默认 dall-e-3）" class="input-text">
+                    <div class="cell-group"><div class="cell-item"><span>参考图怎么传给接口</span><select id="imgGenRef" class="input-text" style="width:auto;margin:0"><option value="edits">图片编辑接口（gpt-image-1 等）</option><option value="field">在请求里加 image 字段（即梦等）</option><option value="off">不传，只用外貌文字</option></select></div></div>
+                    <div class="cell-group">
+                        <div class="cell-item"><span>图片尺寸</span><select id="imgGenSize" class="input-text" style="width:auto;margin:0"><option value="1024x1024">方图 1024×1024</option><option value="1024x1536">竖图 1024×1536</option><option value="1536x1024">横图 1536×1024</option><option value="512x512">小图 512×512（便宜）</option></select></div>
+                        <div class="cell-item"><span>画质</span><select id="imgGenQuality" class="input-text" style="width:auto;margin:0"><option value="">接口默认</option><option value="low">low（便宜）</option><option value="medium">medium</option><option value="high">high（贵）</option></select></div>
+                        <div class="cell-item"><span>每天最多生图 <small style="color:var(--text-sub)">（0 = 不限）</small></span><input type="number" id="imgGenLimit" min="0" max="500" inputmode="numeric" class="input-text" style="width:70px;margin:0;text-align:right"></div>
+                        <div class="cell-item"><span>重画前先确认</span><input type="checkbox" id="imgGenConfirm" class="ios-switch"></div>
+                        <div class="cell-item" id="imgGenUsageRow"><span id="imgGenUsageTxt" style="font-size:13px;color:var(--text-sub)"></span><button type="button" id="imgGenUsageReset" class="input-text" style="width:auto;margin:0;padding:4px 10px">清零</button></div>
+                        <div class="cell-item" id="imgGenTest" style="cursor:pointer"><span>测试生一张（会扣一次费）</span><span style="color:var(--text-sub)">›</span></div>
+                    </div>
+                    <p class="hint-line">失败、超时、断网时<b>不会</b>自动再发第二次请求（服务器可能已经扣了费）。要重试请手动点「重画」。用量是本机统计，以你的接口后台账单为准。</p>
+                </div>
+                <p class="hint-line">「免费在线生图」会把画面描述发给第三方免费服务，速度和效果不保证；加载失败会自动变回照片卡。</p>
+
+                <p class="section-title">主动消息设置</p>
+                <div class="cell-group">
+                    <div class="cell-item"><span>让TA主动发消息</span><input type="checkbox" id="proactiveToggle" class="ios-switch"></div>
+                    <div class="cell-item"><span>间隔（分钟）</span><input type="number" id="proactiveInterval" value="3" min="1" max="120" class="num-input"></div>
+                    <div class="cell-item"><span>随机时间</span><input type="checkbox" id="proactiveRandom" class="ios-switch"></div>
+                </div>
+                <p class="hint-line">开启后TA会时不时主动来找你聊天</p>
+
+                <p class="section-title">世界书</p>
+                <div class="cell-group">
+                    <div class="cell-item" onclick="openHomeEdit()"><span>主屏幕（小组件 / 图标）</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item" id="homeOrgBtn"><span>一键整理主屏（按类别归入文件夹）</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item" id="homeFlatBtn"><span>取消整理（文件夹全部拆开）</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item" onclick="openWorldbook('settings')"><span>世界书（多本）</span><span class="cell-arrow">›</span></div>
+                </div>
+                <p class="section-title">反馈</p>
+                <div class="cell-group" id="fbSet">
+                    <div class="cell-item" data-fb="bug"><span>反馈问题 / 提 Bug</span><span class="cell-arrow">›</span></div>
+                    <div class="cell-item" data-fb="idea"><span>提建议</span><span class="cell-arrow">›</span></div>
+                </div>
+                <p class="hint-line" style="text-align:center;margin-top:8px;">会打开 GitHub 的提交页面（需要 GitHub 账号）。请不要在里面贴你的 API Key。</p>
+                <p class="hint-line" style="text-align:center;margin-top:18px;" id="appVersion">小手机 · 版本 1.2（真实手机状态·TA自主查岗）<br><span id="storageInfo" style="font-size:11px;opacity:.7"></span></p>
+            </div>
+        </div>
+
+        <!-- ========== 全屏：来电/通话 ========== -->
+        <div id="callScreen" class="call-screen hidden">
+            <div class="call-bg" id="callBg"></div>
+            <button class="call-min" id="callMinBtn" aria-label="缩小成小窗" onclick="callMinimize()"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <div class="call-top">
+                <div class="call-avatar" id="callAvatar"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                <div class="call-name" id="callName">TA</div>
+                <div class="call-status" id="callStatus">正在呼叫...</div>
+            </div>
+            <div class="call-caption" id="callCaption"></div>
+            <!-- 来电接听界面 -->
+            <div class="call-actions incoming" id="callIncoming">
+                <div class="call-act">
+                    <button class="call-btn decline" onclick="endCall()"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></span></button>
+                    <span class="call-act-label">拒绝</span>
+                </div>
+                <div class="call-act">
+                    <button class="call-btn accept" onclick="acceptCall()"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 4h3l1.500 4-2 1.300a11 11 0 0 0 5.700 5.700L16 13l4 1.500v3A2.500 2.500 0 0 1 17.500 20 13.500 13.500 0 0 1 4 6.500 2.500 2.500 0 0 1 6.500 4z"/></svg></span></button>
+                    <span class="call-act-label">接听</span>
+                </div>
+            </div>
+            <!-- 通话中界面 -->
+            <div class="call-actions in-call hidden" id="callInProgress">
+                <div class="call-act"><button class="call-btn mini" onclick="toggleMute()"><span id="muteIcon"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.500" width="6" height="10" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/></svg></span></button><span class="call-act-label">静音</span></div>
+                <div class="call-act"><button class="call-btn hangup" onclick="endCall()"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></span></button><span class="call-act-label">挂断</span></div>
+                <div class="call-act"><button class="call-btn mini" onclick="callSpeak()"><span><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.500" width="6" height="10" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v2.500"/></svg></span></button><span class="call-act-label">说句话</span></div>
+            </div>
+        </div>
+
+        <!-- ========== 全屏：亲密互动 ========== -->
+        <div id="intimateFull" class="intimate-full hidden">
+            <div class="if-bg"></div>
+            <div class="if-header">
+                <button class="if-close" onclick="closeIntimateFull()">‹ 返回</button>
+                <span id="ifName">TA</span>
+                <span class="if-heart" id="ifHeartLabel">♡ Lv.1</span>
+            </div>
+            <div class="if-stage">
+                <div class="if-avatar" id="ifAvatar"><svg class="ln" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.500" r="3.700"/><path d="M4.500 20c.6-4 3.600-6 7.500-6s6.900 2 7.500 6"/></svg></div>
+                <div class="if-hearts" id="ifHearts"></div>
+            </div>
+            <div class="if-reply" id="ifReply">靠近TA，做点什么吧</div>
+            <div class="if-actions" id="ifActions"></div>
+        </div>
+
+        <!-- ========== 弹层：消息操作 ========== -->
+        <div id="msgSheet" class="modal-mask hidden">
+            <div class="modal-sheet">
+                <div id="msgSheetPreview" class="msg-preview"></div>
+                <div class="msg-actions">
+                    <button class="btn-secondary" id="msgCopyBtn">复制</button>
+                    <button class="btn-secondary" id="msgEditBtn">编辑</button>
+                    <button class="btn-secondary" id="msgRegenBtn">重新生成</button>
+                    <button class="btn-danger" id="msgDelBtn">删除</button>
+                </div>
+                <button class="btn-link" id="msgCancelBtn">取消</button>
+            </div>
+        </div>
+        <div id="msgEditModal" class="modal-mask hidden">
+            <div class="modal-sheet">
+                <div class="money-head">编辑消息</div>
+                <textarea id="msgEditText" class="input-textarea" style="min-height:110px;"></textarea>
+                <button class="btn-primary" id="msgEditSave">保存</button>
+                <button class="btn-link" id="msgEditCancel">取消</button>
+            </div>
+        </div>
+
+        <!-- ========== 弹层：选择群聊世界书 ========== -->
+        <div id="worldPickModal" class="modal-mask hidden">
+            <div class="modal-sheet">
+                <div class="money-head">选择群聊世界书</div>
+                <div id="worldPickChips" class="chips" style="margin-bottom:12px;"></div>
+                <p class="hint-line">不选则各成员使用自己绑定的世界书</p>
+                <button class="btn-primary" id="worldPickOk">确定</button>
+                <button class="btn-link" id="worldPickCancel">取消</button>
+            </div>
+        </div>
+
+        <!-- ========== 弹层：转账 ========== -->
+        <div id="transferModal" class="modal-mask hidden">
+            <div class="modal-sheet money-sheet transfer-sheet">
+                <div class="money-head">转账给 <span id="transferTo">TA</span></div>
+                <div class="money-amount-row">
+                    <span class="money-symbol">¥</span>
+                    <input type="number" id="transferAmount" class="money-input" placeholder="0.00" step="0.01" min="0.01">
+                </div>
+                <input type="text" id="transferNote" class="input-text" placeholder="添加转账说明（可不填）">
+                <button class="btn-primary" onclick="confirmTransfer()">转账</button>
+                <button class="btn-link" onclick="closeMoney()">取消</button>
+            </div>
+        </div>
+
+        <!-- ========== 弹层：红包 ========== -->
+        <div id="redPacketModal" class="modal-mask hidden">
+            <div class="modal-sheet money-sheet redpacket-sheet">
+                <div class="money-head redpacket-head">给TA发红包</div>
+                <input type="text" id="redPacketNote" class="input-text" placeholder="恭喜发财，大吉大利">
+                <div class="money-amount-row">
+                    <span class="money-symbol gold">¥</span>
+                    <input type="number" id="redPacketAmount" class="money-input" placeholder="0.00" step="0.01" min="0.01">
+                </div>
+                <button class="btn-redpacket" onclick="confirmRedPacket()">塞钱进红包</button>
+                <button class="btn-link" onclick="closeMoney()">取消</button>
+            </div>
+        </div>
+
+        <!-- ========== 统一弹窗 / 提示 ========== -->
+        <div id="uiDialog" class="ui-dlg-mask hidden">
+            <div class="ui-dlg">
+                <div class="ui-dlg-msg" id="uiDlgMsg"></div>
+                <textarea class="input-text" id="uiDlgInput" rows="1" style="display:none;margin:0 16px 14px;width:calc(100% - 32px);box-sizing:border-box;resize:none;font:inherit;line-height:1.5;padding:9px 12px;"></textarea>
+                <div class="ui-dlg-btns">
+                    <button id="uiDlgCancel">取消</button>
+                    <button id="uiDlgOk" class="ok">确定</button>
+                </div>
+            </div>
+        </div>
+        <div id="uiToast" class="ui-toast"></div>
+    </div>
+    <script src="lineicons.js?v=20261206v200m"></script>
+    <script src="store.js?v=20261206v200m"></script>
+    <script>
+/* 「文字描述照片」内嵌一份（和 photo-send.js 完全相同）：以前它只靠单独下载的 photo-send.js，那个文件一旦在手机上没下载成功，
+   「相册」按钮就悄悄变回直接弹系统相册、聊天里已发的文字照片也变回一行普通文字。现在不依赖那个文件。 */
+/* photo-send.js —— 聊天里发「照片」时可以选：① 从手机相册选图（原来的做法）② 文字描述（没有图也能发，TA 会按你写的内容回应） */
+(function () {
+    'use strict';
+    const esc = (s) => escapeHtml(String(s == null ? '' : s));
+    function hue(s) { s = String(s || ''); let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; }
+    // 文字描述的照片：画成一张「照片卡片」，和 TA 发来的照片同一套样式
+    function cardHtml(desc) {
+        const h = hue(desc);
+        let cam = ''; try { cam = LI('camera'); } catch (e) { }
+        return '<div class="bubble gen-card" style="background:linear-gradient(135deg,hsl(' + h + ',75%,90%),hsl(' + ((h + 50) % 360) + ',70%,82%))"><div class="gc-ic">' + cam + '</div><div class="gc-t">' + esc(desc) + '</div><div class="gc-s">我发的照片</div></div>';
+    }
+    async function ask() {
+        if (typeof ensureChatTarget === 'function' && !ensureChatTarget()) return;
+        const v = await uiChoose('发送照片', [{ label: '从手机相册选择', v: 'pick', primary: true }, { label: '文字描述照片内容', v: 'text' }, { label: '取消', v: null }]);
+        if (v === 'pick') { const f = document.getElementById('photoInput'); if (f) f.click(); }
+        else if (v === 'text') await sendByText();
+        try { closeAttachPanel(); } catch (e) { }
+    }
+    async function sendByText() {
+        const raw = await uiPrompt('描述一下这张照片里有什么，TA 会当作亲眼看到了一样来回应你', '', { multi: true, placeholder: '例如：一碗番茄鸡蛋面，冒着热气，旁边放着一杯冰美式', ok: '发送' });
+        const desc = String(raw == null ? '' : raw).trim(); if (!desc) return;
+        const d = desc.slice(0, 300);
+        const content = '（我发了一张照片，画面是：' + d + '）';
+        const el = appendCardMessage('user-message', cardHtml(d), true);
+        if (typeof currentGroupId !== 'undefined' && currentGroupId) {
+            pushGroupHistory(currentGroupId, { role: 'user', content: content, photoDesc: d });
+            if (el) el.dataset.idx = (getGroup(currentGroupId).chatHistory || []).length - 1;
+        } else {
+            const cid = currentChatCharId;
+            pushHistory(cid, { role: 'user', content: content, photoDesc: d });
+            if (el) el.dataset.idx = getHistory(cid).length - 1;
+            onUserChatted(cid, '');
+            userTriggerReply(cid, '（我发了一张照片，画面是：「' + d + '」。请用你自己的口吻自然回应，就像自己亲眼看到了一样，不要说“根据描述”。）', { silentError: true });
+        }
+    }
+    window.PhotoSend = { ask: ask, cardHtml: cardHtml };
+})();
+    </script>
+    <script>
+    /* 启动加载器（第 2 步）：等本地数据读完 → 按固定顺序执行已经下载好的脚本 → 把锁屏时间/角色刷新到最新 → 等字体就绪 → 再揭开遮罩。
+       任何情况下都不会把「还没通电的半成品页面」（9:41 / 还没有角色）露给用户：核心脚本没到就重试、仍不行就显示「重新加载」按钮。 */
+    (function(){
+        var X=window.__xsjBoot, done=false, failed=[];
+        function core(){ return typeof window.openApp==='function' && typeof window.getChars==='function'; }
+        function exec(code,f){ var s=document.createElement('script'); s.text=code+'\n//# sourceURL='+f; document.body.appendChild(s); document.body.removeChild(s); }
+        function unpend(){ try{ var n=+(localStorage.getItem('xsj_fontpend')||0); if(n>0) localStorage.setItem('xsj_fontpend',String(n-1)); }catch(e){} }   // 重载不是字体的错，别让它算进「字体把页面卡死」的次数里
+        function waitFonts(){
+            var ps=[]; try{ document.querySelectorAll('link[data-xfont]').forEach(function(l){ if(!l.sheet) ps.push(new Promise(function(r){ l.addEventListener('load',r); l.addEventListener('error',r); })); }); }catch(e){}
+            var chain=Promise.all(ps).then(function(){ return document.fonts && document.fonts.ready; });
+            return Promise.race([chain,new Promise(function(r){ setTimeout(r,1200); })]).catch(function(){});
+        }
+        function reveal(){
+            var r=document.documentElement;
+            try{ if(window.updateTime) window.updateTime(); }catch(e){}
+            try{ if(window.updateLockWidgets) window.updateLockWidgets(); }catch(e){}
+            try{ if(window.renderHome) window.renderHome(); }catch(e){}   // 后面才加载的应用（地图/广场/回忆…）在这里补进桌面
+            var ms=0; try{ var g=window.__bcCfg&&window.__bcCfg(); ms=g&&g.on?g.min*1000-(Date.now()-(window.__bcT0||Date.now())):0; }catch(e){}
+            new Promise(function(r){ setTimeout(r,ms>0?ms:0); }).then(function(){ try{ if(window.__bcSet) window.__bcSet(1); }catch(e){} return waitFonts(); }).then(function(){ requestAnimationFrame(function(){ requestAnimationFrame(function(){
+                r.classList.add('app-ready');
+                setTimeout(function(){ var c=document.getElementById('bootCover'); if(c) c.remove(); },1500);
+            }); }); });
+        }
+        /* 样式表体检：更新后第一次打开、网络又慢时，个别 .css 会下载失败（或被换成旧版），页面就变成没排版的「裸页面」。
+           这里把没加载成功的样式表原位换成带时间戳的新链接重新下载（保持原来的先后顺序），最多 3 轮。 */
+        function badSheets(){ var r=[]; try{ document.querySelectorAll('link[rel="stylesheet"]:not([data-xfont])').forEach(function(l){ var h=l.getAttribute('href')||''; if(/^https?:\/\//.test(h)&&h.indexOf(location.origin)!==0) return; var ok=false; try{ ok=!!(l.sheet&&l.sheet.cssRules); }catch(e){ ok=false; } if(!ok) r.push(l); }); }catch(e){} return r; }   /* 失败的样式表：Safari 里 sheet 为空，Chrome 里 sheet 在但读规则会报错 */
+        function reloadSheet(l,i){ return new Promise(function(res){
+            var h=l.getAttribute('href')||'', n=document.createElement('link'); n.rel='stylesheet';
+            n.href=h.replace(/([?&])r=\d+&?/,'$1').replace(/[?&]$/,'')+(h.indexOf('?')<0?'?':'&')+'r='+Date.now()+i;
+            var t=setTimeout(res,8000); n.onload=n.onerror=function(){ clearTimeout(t); res(); };
+            l.parentNode.insertBefore(n,l); l.parentNode.removeChild(l);
+        }); }
+        function fixCss(){
+            var round=0;
+            return new Promise(function(done2){
+                (function go(){
+                    var bad=badSheets(); if(!bad.length){ done2(true); return; }
+                    if(round>=3){ done2(false); return; }
+                    round++; try{ console.warn('样式表没加载成功，重试第 '+round+' 轮：',bad.map(function(l){return l.getAttribute('href');}).join(', ')); }catch(e){}
+                    setTimeout(function(){ Promise.all(bad.map(function(l,i){ return reloadSheet(l,i); })).then(go); },round>1?600*round:0);
+                })();
+            });
+        }
+        /* v153：<link> 样式表反复加载失败时（网络抖 / 缓存坏了），把 css 当文字下载下来，直接写进页面。成功了就不用重载。 */
+        function cssApplied(){ try{ return getComputedStyle(document.documentElement).getPropertyValue('--xsj-css-ok').trim()==='1'; }catch(e){ return true; } }
+        function mainLinks(){ var r=[]; try{ document.querySelectorAll('link[rel="stylesheet"]:not([data-xfont])').forEach(function(l){ if(/(^|\/)all\.css(\?|$)/.test(l.getAttribute('href')||'')) r.push(l); }); }catch(e){} return r; }
+        function inlineCss(force){
+            var bad=force?mainLinks():badSheets(); if(!bad.length) return Promise.resolve(true);
+            return Promise.all(bad.map(function(l){
+                var h=(l.getAttribute('href')||'').replace(/([?&])r=\d+&?/,'$1').replace(/[?&]$/,'');
+                return fetch(h+(h.indexOf('?')<0?'?':'&')+'i='+Date.now(),{cache:'reload',credentials:'same-origin'}).then(function(r){
+                    var ct=(r.headers.get('content-type')||'').toLowerCase(); if(!r.ok||ct.indexOf('text/html')!==-1) throw 0; return r.text();
+                }).then(function(t){
+                    if(!t||t.length<1000) throw 0;
+                    var st=document.createElement('style'); st.setAttribute('data-xinline','1'); st.textContent=t;
+                    l.parentNode.insertBefore(st,l); l.parentNode.removeChild(l);
+                });
+            })).then(function(){ return true; },function(){ return false; });
+        }
+        /* v161：自动重载的次数计数。以前只记在 sessionStorage 里，某些浏览器（如 via）存不住，计数永远是 0，
+           一旦启动检查没过就会无限重载、永远停在开屏动画。现在 sessionStorage / localStorage / window.name 三处同时记，
+           取最大值，并且只统计最近 90 秒内的重载，过了这段时间自动清零。 */
+        var RK='xsj_boot_retry';
+        function rlGet(){
+            var now=Date.now(), best=0, rd=[
+                function(){ return sessionStorage.getItem(RK); },
+                function(){ return localStorage.getItem(RK); },
+                function(){ var x=/xsjrl=(\d+),(\d+)/.exec(window.name||''); return x?x[1]+','+x[2]:null; }
+            ];
+            for(var i=0;i<rd.length;i++){ try{ var v=rd[i](), m=v&&/^(\d+),(\d+)$/.exec(v); if(m&&now-(+m[2])<90000) best=Math.max(best,+m[1]); }catch(e){} }
+            return best;
+        }
+        function rlSet(n){
+            var v=n+','+Date.now();
+            try{ sessionStorage.setItem(RK,v); }catch(e){}
+            try{ localStorage.setItem(RK,v); }catch(e){}
+            try{ window.name=(window.name||'').replace(/\s?xsjrl=\d+,\d+/,'')+' xsjrl='+v; }catch(e){}
+        }
+        function rlClear(){
+            try{ sessionStorage.removeItem(RK); }catch(e){}
+            try{ localStorage.removeItem(RK); }catch(e){}
+            try{ window.name=(window.name||'').replace(/\s?xsjrl=\d+,\d+/,''); }catch(e){}
+        }
+        function ssOK(){ try{ sessionStorage.setItem('xsj_ss_t','1'); var r=sessionStorage.getItem('xsj_ss_t')==='1'; sessionStorage.removeItem('xsj_ss_t'); return r; }catch(e){ return false; } }
+        function diag(n,extra){ try{ window.__xsjDiag='启动诊断 core='+(core()?1:0)+' css='+(cssApplied()?1:0)+' 重载='+n+' ss='+(ssOK()?1:0)+(failed.length?' 缺'+failed.length+'个脚本':'')+(extra?' '+extra:''); }catch(e){} }
+        /* 样式标记在这台设备上反复判断不出来：记一笔，之后不再因为它重载（3 天内有效） */
+        function cssSkip(){ try{ var t=+(localStorage.getItem('xsj_cssck_off')||0); return t&&Date.now()-t<259200000; }catch(e){ return false; } }
+        function finish(){
+            if(done) return; done=true;
+            var k=RK, n=rlGet();
+            if(!core()){
+                if(n<2){ rlSet(n+1); unpend(); setTimeout(function(){ location.reload(); },800*(n+1)); return; }
+                diag(n); if(window.__xsjRetryUI) window.__xsjRetryUI(); return;
+            }
+            window.__xsjFailed=failed.slice(); if(failed.length){ try{ console.warn('这些脚本没下载下来：',failed.join(', ')); }catch(e){} }
+            fixCss().then(function(ok){
+                if(ok && cssApplied()){ rlClear(); reveal(); return; }
+                inlineCss(ok).then(function(ok2){
+                    if(ok2 && cssApplied()){ rlClear(); reveal(); return; }
+                    if(!cssSkip() && n<1){ rlSet(n+1); unpend(); setTimeout(function(){ location.reload(); },800); return; }   // 样式补不齐：整页重载（只重载 1 次）
+                    /* 重载过了还是判断不出来：核心脚本已经就绪，别再把人挡在开屏动画外面。
+                       样式标记可能只是在这个浏览器里读不到（页面其实是好的），直接进去；真的没排版，用户也能看到并进「设置 → 备份」导出数据 */
+                    diag(n,'样式标记未通过，已放行'); try{ localStorage.setItem('xsj_cssck_off',String(Date.now())); }catch(e){}
+                    rlClear(); reveal();
+                });
+            });
+        }
+        (window.storeReady||Promise.resolve()).then(async function(){
+            for(var i=0;i<X.files.length;i++){
+                var f=X.files[i], code;
+                try{ code=await X.jobs[f]; }catch(e){ failed.push(f); window.__bcEx=i+1; continue; }
+                exec(code,f);
+                window.__bcEx=i+1; try{ window.__bcTick&&window.__bcTick(); }catch(e){}
+            }
+            finish();
+        }).catch(function(){ finish(); });
+    })();
+    </script>
+    <script src="noemoji.js?v=20261206v200m"></script>
+    <script src="v45.js?v=20261206v200m"></script>
+    <script src="welcome.js?v=20261206v200m"></script>
+</body>
+</html>
