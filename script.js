@@ -756,7 +756,7 @@ setTimeout(() => {
 // ---------- 6. 界面切换 ----------
 const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight'];
 
-function openApp(appName) {
+function openApp(appName, fromPop) {
     document.getElementById('desktop').classList.add('hidden');
     allApps.forEach(app => {
         const el = document.getElementById(app + 'App');
@@ -774,7 +774,26 @@ function openApp(appName) {
     if (appName === 'worldbook') showWBList();
     if (appName === 'tarot' && typeof window.renderTarotApp === 'function') window.renderTarotApp();
     if (appName === 'flight' && typeof window.renderFlightApp === 'function') window.renderFlightApp();
+    if (!fromPop) { try { history.pushState({ xsjNav: appName }, ''); } catch (e) { } }
 }
+/* 返回键：在 App 里先回上一级，回到桌面后再按才退出 */
+const NAV_PARENT = { chatDetail: 'chatRoom', chatRoom: 'chat', chatSearch: 'chatRoom', groupDetail: 'chat', groupPick: 'chat', contactDetail: 'contacts', character: 'contacts' };
+function curVisibleApp() {
+    const d = document.getElementById('desktop');
+    if (d && !d.classList.contains('hidden')) return null;
+    for (const a of allApps) {
+        const el = document.getElementById(a + 'App');
+        if (el && !el.classList.contains('hidden')) return a;
+    }
+    return null;
+}
+window.addEventListener('popstate', function () {
+    const cur = curVisibleApp();
+    if (!cur) return;   // 已经在桌面：交给浏览器/系统正常退出
+    const p = NAV_PARENT[cur];
+    if (p) openApp(p, true);
+    else goHome();
+});
 function goHome() {
     allApps.forEach(app => {
         const el = document.getElementById(app + 'App');
@@ -1362,6 +1381,8 @@ function buildChatMessages(userMessage, useHistory, charId, opts) {
     if (char && opts.chat !== false && !opts.noTimeCheck) { const li = merged.length - 1; if (li >= 0 && merged[li].role === 'user') { const tn = timeNoticeFor(userMessage, off); if (tn) merged.splice(li, 0, { role: 'system', content: tn }); } }
     // 世界书「按深度插入」：放在倒数第 N 条消息之前（至少 1，保证最后一条仍是我说的话）
     worldDepthFor(worldIdsOfChar(char), wctx, scene).sort((a, b) => b.depth - a.depth).forEach(o => { merged.splice(Math.max(0, merged.length - o.depth), 0, { role: 'system', content: o.text }); });
+    /* 拍一拍：让 TA 自己决定什么时候轻轻碰你一下（标签由前端渲染，不占气泡） */
+    systemContent += '\n\n【拍一拍】想轻轻碰一下对方（撒娇、提醒、打断、安慰）的时候，可以单独写一行 <ws_pat>后缀</ws_pat>，后缀如「的肩膀」「的头」「的脸」。由你自己判断时机，别每次都拍，也别解释这个标签。看到 [拍一拍] 开头的系统行说明你或对方刚拍过。';
     return [{ role: 'system', content: systemContent }].concat(merged);
 }
 // 有些接口不允许对话中间出现 system 消息：失败后自动改成普通消息再试一次
@@ -1463,6 +1484,8 @@ async function chatReply(charId, prompt, opts) {
     const segsOf = (t0, partial) => { let r = segsOf0(t0); r = (window.XThought && XThought.dropLeak) ? XThought.dropLeak(r, t0, charId) : r; return (split && window.XOnRep && !isOffline(getChar(charId))) ? XOnRep.fit(r, getChar(charId), partial) : r; };
     const segsOf0 = (t) => {
         t = normTags(t);
+        /* TA 主动拍一拍：<ws_pat>后缀</ws_pat> → 系统行，由 TA 自己决定什么时候用 */
+        if (/<ws_pat\b/i.test(t)) { t = t.replace(/<ws_pat\b[^>]*\/>/gi, ' ').replace(/<ws_pat\b[^>]*>([\s\S]*?)<\/ws_pat\s*>/gi, '\n[拍一拍]$1\n'); }
         if (window.AvSwap) t = AvSwap.strip(t);
         if (/<ws_(?:vgift|vsnap)\b/i.test(t)) {   // 通话里的礼物 / 拍照标签：只在通话层执行，不上屏
             const cleaned = t.replace(/<ws_vgift\b[^>]*\/?>/gi, '').replace(/<ws_vsnap\b[^>]*\/?>/gi, '');
@@ -1695,6 +1718,7 @@ function renderChatMessages0() {
         (g.chatHistory || []).forEach((m, i) => {
             if (i < gStart) return;
             if (m.role === 'system') { appendSystemMessage(m.content); return; }
+            if (typeof m.content === 'string' && /^\[拍一拍\]/.test(m.content)) { appendSystemMessage(patRender(m.content.slice(5), m.speakerId || currentChatCharId)); return; }
             const mem = byId[m.speakerId];
             const el = renderHistMsg(m, mem ? charAvatarInner(mem) : DEFAV(), m.speaker);
             if (el) el.dataset.idx = i;
@@ -1707,6 +1731,7 @@ function renderChatMessages0() {
         (c.chatHistory || []).forEach((m, i) => {
             if (i < cStart) return;
             if (m.role === 'system' && m.cut && window.CutX && CutX.row) { const se = CutX.row(m); if (se) se.dataset.idx = i; return; }   // 被删 / 被拉黑的小字提示
+            if (typeof m.content === 'string' && /^\[拍一拍\]/.test(m.content)) { appendSystemMessage(patRender(m.content.slice(5), currentChatCharId)); return; }
             if (m.role !== 'user' && m.role !== 'assistant') return;
             const el = renderHistMsg(m, av, null);
             if (el) el.dataset.idx = i;
@@ -2087,7 +2112,8 @@ function openChatDetail() {
     const bl = document.getElementById('blockCellText'); if (bl) bl.textContent = (c && c.blocked) ? '移出黑名单' : '加入黑名单';
     const memEl = document.getElementById('memText'); if (memEl) memEl.value = (c && c.memory && c.memory.text) || '';
     const rm = document.getElementById('cdRemark'); if (rm) { rm.value = (c && c.remark) || ''; rm.placeholder = c ? c.name : '备注名'; }
-    const pt = document.getElementById('cdPat'); if (pt) { pt.value = (c && c.pat) || ''; pt.placeholder = '的肩膀'; }
+    const pme = document.getElementById('cdPatMe'); if (pme) { pme.value = (c && (c.patMe || c.pat)) || ''; pme.placeholder = '的肩膀'; }
+    const pta = document.getElementById('cdPatTa'); if (pta) { pta.value = (c && c.patTa) || ''; pta.placeholder = '的肩膀'; }
     const lk = document.getElementById('cdLook'); if (lk) lk.value = (c && c.look) || '';
     { const a1 = document.getElementById('cdImgSty'), a2 = document.getElementById('cdImgNeg'); if (a1) a1.value = (c && c.imgSty) || ''; if (a2) a2.value = (c && c.imgNeg) || ''; }
     paintChatDetailAv();
@@ -2111,16 +2137,29 @@ on('cdRemark', 'change', (e) => {
     const v = e.target.value.trim().slice(0, 20); if (v) c.remark = v; else delete c.remark;
     if (saveChars(cs)) refreshChatIdentity();
 });
-on('cdPat', 'change', (e) => {
+on('cdPatMe', 'change', (e) => {
     const cs = getChars(), c = cs.find(x => x.id === currentChatCharId); if (!c) return;
-    const v = e.target.value.trim().slice(0, 12); if (v) c.pat = v; else delete c.pat;
+    const v = e.target.value.trim().slice(0, 12); if (v) c.patMe = v; else delete c.patMe;
+    saveChars(cs);
+});
+on('cdPatTa', 'change', (e) => {
+    const cs = getChars(), c = cs.find(x => x.id === currentChatCharId); if (!c) return;
+    const v = e.target.value.trim().slice(0, 12); if (v) c.patTa = v; else delete c.patTa;
     saveChars(cs);
 });
 /* 双击聊天里的头像：TA 的头像 →「TA 拍了拍你+后缀」，自己的头像 →「你 拍了拍 TA+后缀」 */
-function patTextOf(c, mine) {
+function patSuffix(c, mine) {
+    const raw = mine ? (c.patTa || c.pat) : (c.patMe || c.pat);
+    return String(raw || '').trim() || '的肩膀';
+}
+function patTextOf(c, mine, sfx) {
     const nm = chatDispName(c) || 'TA';
-    const sfx = String(c.pat || '').trim() || '的肩膀';
-    return mine ? ('你 拍了拍' + nm + sfx) : (nm + ' 拍了拍你' + sfx);
+    const s = String(sfx || '').trim() || patSuffix(c, mine);
+    return mine ? ('你 拍了拍' + nm + s) : (nm + ' 拍了拍你' + s);
+}
+function patRender(sfx, charId) {
+    const c = getChar(charId || currentChatCharId) || {};
+    return patTextOf(c, false, sfx);
 }
 function patFloat(text) {
     let el = document.getElementById('patFloat'); if (el) el.remove();
@@ -2134,20 +2173,14 @@ function patFloat(text) {
 function doPat(charId, mine) {
     const id = charId || currentChatCharId; if (!id || currentGroupId) return;
     const c = getChars().find(x => x.id === id); if (!c) return;
-    const line = patTextOf(c, mine);
+    const sfx = patSuffix(c, mine);
+    const line = patTextOf(c, mine, sfx);
+    /* 记进聊天历史：重开聊天也还在（渲染成系统行，不占气泡） */
+    try { pushHistory(id, { role: 'assistant', content: '[拍一拍]' + sfx, ts: Date.now(), noMem: 1 }); } catch (e) { }
     const room = document.getElementById('chatRoomApp');
     const inRoom = room && !room.classList.contains('hidden') && String(currentChatCharId) === String(id);
     if (!inRoom) { patFloat(line); return; }
-    const box = document.getElementById('chatBox'); if (!box) return;
-    const old = document.getElementById('patTip'); if (old) old.remove();
-    const el = document.createElement('div');
-    el.id = 'patTip';
-    el.className = 'sys-msg';
-    el.style.cssText = 'transition:opacity .4s';
-    el.textContent = line;
-    box.appendChild(el);
-    box.scrollTop = box.scrollHeight;
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { try { el.remove(); } catch (e) { } }, 420); }, 2600);
+    appendSystemMessage(line);
 }
 /* 移动端 dblclick 不可靠：用两次点击间隔自己判定；绑在消息列表的头像上（不是顶部头像） */
 function bindPat() {
