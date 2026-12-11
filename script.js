@@ -754,7 +754,7 @@ setTimeout(() => {
 }, 500);
 
 // ---------- 6. 界面切换 ----------
-const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight'];
+const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'agent'];
 
 function openApp(appName, fromPop) {
     document.getElementById('desktop').classList.add('hidden');
@@ -772,6 +772,7 @@ function openApp(appName, fromPop) {
     if (appName === 'nest') enterNest();
     if (appName === 'intimate') refreshIntimatePanel();
     if (appName === 'worldbook') showWBList();
+    if (appName === 'agent' && window.MK && window.MK.enter) window.MK.enter();
     if (appName === 'tarot' && typeof window.renderTarotApp === 'function') window.renderTarotApp();
     if (appName === 'flight' && typeof window.renderFlightApp === 'function') window.renderFlightApp();
     if (!fromPop) { try { history.pushState({ xsjNav: appName }, ''); } catch (e) { } }
@@ -5522,6 +5523,7 @@ const HOME_APPS = [
     { id: 'games', name: '心动小游戏', cls: 'games-icon', face: '(๑˃ᴗ˂)ﻭ', go: () => openApp('games') },
     { id: 'period', name: '经期', cls: 'period-icon', face: '(◍•ᴗ•◍)', go: () => openApp('period') },
     { id: 'toolkit', name: '生活', cls: 'toolkit-icon', face: '(ง˘ω˘)ว', go: () => openApp('toolkit') },
+    { id: 'agent', name: 'Agent 工坊', cls: 'agent-icon', face: '(๑•̀ㅂ•́)و', go: () => openApp('agent') },
     { id: 'worldbook', name: '世界书', cls: 'worldbook-icon', face: '(◕ᴗ◕✿)', go: () => openWorldbook('home') },
     { id: 'theme', name: '主题', cls: 'theme-icon', face: '(灬╹ω╹灬)', go: () => openApp('theme') },
     { id: 'settings', name: '设置', cls: 'settings-icon', face: '(・ω・)ゞ', go: () => openApp('settings') }
@@ -5542,7 +5544,8 @@ const GLYPH = {
     worldbook: '<path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v13.5H6.5A1.5 1.5 0 0 0 5 19z"/><path d="M5 19a1.5 1.5 0 0 0 1.5 1.5H19v-3"/><path d="M9 8.5h6"/>',
     theme: '<path d="M12 4l1.9 4.9 5.1 1.6-5.1 1.7L12 17.5l-1.9-5.3L5 10.5l5.1-1.6z"/><path d="M18.5 16.5v3M17 18h3"/>',
     period: '<path d="M12 4.5s-5.5 6-5.5 10a5.5 5.5 0 0 0 11 0c0-4-5.5-10-5.5-10z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/>',
-    settings: '<path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2" fill="rgba(255,255,255,.35)"/><circle cx="15" cy="16" r="2" fill="rgba(255,255,255,.35)"/>'
+    settings: '<path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2" fill="rgba(255,255,255,.35)"/><circle cx="15" cy="16" r="2" fill="rgba(255,255,255,.35)"/>',
+    agent: '<path d="M4 7h16v11H4z"/><path d="M8.5 11l1.8 1.8-1.8 1.8M12.8 14.8h3"/><path d="M12 3.5v2.2"/>'
 };
 function glyphSvg(id) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GLYPH[id] || GLYPH.chat) + '</svg>'; }
 const WX_SVG = {
@@ -5588,7 +5591,7 @@ function getHome() {
         }
         h.v = 3; saveHome(h);
     }
-    const inFo = {}; h.items.forEach(i => { if (i.t === 'f') { i.apps = (i.apps || []).filter(id => HOME_APPS.some(a => a.id === id)); i.apps.forEach(id => inFo[id] = 1); } });
+    const inFo = {}; h.items.forEach(i => { if (i.t === 'f') { i.apps = (i.apps || []).filter(id => HOME_APPS.some(a => a.id === id) || !window.MKAPPS || !!window.MKAPPS.byId(id)); i.apps.forEach(id => inFo[id] = 1); } });
     h.items = h.items.filter(i => !(i.t === 'a' && inFo[i.id]));
     HOME_APPS.forEach(a => { if (!inFo[a.id] && !h.items.some(i => i.t === 'a' && i.id === a.id)) h.items.push({ t: 'a', id: a.id }); });
     h.items = h.items.filter(i => i.t !== 'f' || i.apps.length > 0);
@@ -5599,11 +5602,11 @@ function getHome() {
     return h;
 }
 function saveHome(h) { try { store.setItem('homeLayout', JSON.stringify(h)); } catch (e) { uiAlert('保存失败'); } }
-function appBy(id) { return HOME_APPS.find(a => a.id === id); }
+function appBy(id) { return HOME_APPS.find(a => a.id === id) || (window.MKAPPS && window.MKAPPS.byId(id)) || null; }
 function iconHtml(a, h, dock) {
     const c = h.icons[a.id] || {}, nm = c.name || a.name;
     let inner, style = '', cls = 'icon-bg ' + (c.img ? 'custom-img' : a.cls);
-    if (c.img) style = ' style="background-image:url(\'' + avSrc(c.img) + '\')"'; else if (!c.text && homeStyleOf('icon') !== 'color') inner = glyphSvg(a.id); else inner = c.text ? escapeHtml(c.text) : glyphSvg(a.id);
+    if (c.img) style = ' style="background-image:url(\'' + avSrc(c.img) + '\')"'; else if (c.text) inner = escapeHtml(c.text); else if (a.emoji) inner = '<span class="mk-emj">' + escapeHtml(a.emoji) + '</span>'; else if (homeStyleOf('icon') !== 'color') inner = glyphSvg(a.id); else inner = glyphSvg(a.id);
     return '<div class="' + (dock ? 'dock-icon' : 'app-icon') + '" data-app="' + a.id + '"><div class="' + cls + '"' + style + '>' + (inner || '') + '</div><span>' + escapeHtml(nm) + '</span></div>';
 }
 function widgetHtml(w) {
@@ -5674,7 +5677,7 @@ function homeSig() {
     } catch (e) { return String(Math.random()); }
 }
 function folderHtml(f, h) {
-    const minis = (f.apps || []).map(appBy).filter(Boolean).slice(0, 9).map(a => { const c = h.icons[a.id] || {}; if (c.img) return '<i class="fo-mini custom-img" style="background-image:url(\'' + avSrc(c.img) + '\')"></i>'; const col = homeStyleOf('icon') === 'color'; return '<i class="fo-mini ' + (col ? a.cls : 'fo-plain') + '">' + (col ? '' : glyphSvg(a.id)) + '</i>'; }).join('');
+    const minis = (f.apps || []).map(appBy).filter(Boolean).slice(0, 9).map(a => { const c = h.icons[a.id] || {}; if (c.img) return '<i class="fo-mini custom-img" style="background-image:url(\'' + avSrc(c.img) + '\')"></i>'; const col = homeStyleOf('icon') === 'color'; return '<i class="fo-mini ' + (col ? a.cls : 'fo-plain') + '">' + (a.emoji ? '<span class="mk-emj">' + escapeHtml(a.emoji) + '</span>' : (col ? '' : glyphSvg(a.id))) + '</i>'; }).join('');
     const fc = h.icons[f.id] || {};
     if (fc.img) return '<div class="app-icon" data-fo="' + f.id + '"><div class="icon-bg custom-img" style="background-image:url(\'' + avSrc(fc.img) + '\')"></div><span>' + escapeHtml(f.name || '文件夹') + '</span></div>';
     return '<div class="app-icon" data-fo="' + f.id + '"><div class="icon-bg fo-bg"><div class="fo-g">' + minis + '</div></div><span>' + escapeHtml(f.name || '文件夹') + '</span></div>';
