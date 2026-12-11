@@ -24,10 +24,17 @@
     // MiniMax 官方域名换过几次：api.minimax.cn（正式）/ api-bj.minimaxi.com（备用）/ api.minimaxi.com（旧）
     // 旧域名可能返回 200 但内容不是音频，所以按顺序试，拿到音频就返回
     function mmHosts(p) {
-        const custom = String(p.base || '').trim();
-        if (custom) return [custom.replace(/\/+$/, '').replace(/\/v1\/t2a_v2.*$/, '')];
+        const custom = String(p.base || '').trim().replace(/\/+$/, '').replace(/\/v1\/t2a_v2.*$/, '');
         // 国内版 Key 和国际版 Key 不通用：主站失败时顺带试一下另一个站点
-        return p.region === 'intl' ? ['https://api.minimax.io', 'https://api.minimax.cn'] : ['https://api.minimax.cn', 'https://api-bj.minimaxi.com', 'https://api.minimaxi.com', 'https://api.minimax.io'];
+        const def = p.region === 'intl' ? ['https://api.minimax.io', 'https://api.minimax.cn'] : ['https://api.minimax.cn', 'https://api-bj.minimaxi.com', 'https://api.minimaxi.com', 'https://api.minimax.chat', 'https://api.minimax.io'];
+        // 自己填的接口地址优先；它不通时仍然回退官方域名，避免填错一个域名就彻底用不了
+        return custom ? [custom].concat(def.filter((x) => x !== custom)) : def;
+    }
+    function htmlHint(raw) {
+        const s = String(raw || '');
+        let t = ''; try { const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(s); if (m) t = m[1]; } catch (e) { }
+        if (!t) t = s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        return t.slice(0, 70);
     }
     async function fetchMiniMax(text, charId, c) {
         const p = c.mm, voice = voiceFor(c, 'minimax', charId);
@@ -47,7 +54,7 @@
             if (!j || typeof j !== 'object') {
                 // 拿到了 HTML / 网关错误页：这个域名不能直接调
                 if (!res.ok) throw new Error('MiniMax 返回 ' + res.status + '（' + base + '）');
-                why = '<' + base + '> 返回的不是音频数据（' + String(raw).replace(/\s+/g, ' ').slice(0, 80) + '）';
+                why = '<' + base + '> 返回的是网页不是音频（' + htmlHint(raw) + '）';
                 continue;
             }
             const br = j.base_resp;
@@ -60,7 +67,7 @@
             if (hex) return hexToBlob(hex, 'audio/mpeg');
             why = 'HTTP ' + res.status + ' · 模型 ' + model + ' · 音色 ' + voice + ' · 服务器返回：' + String(raw).replace(/\s+/g, ' ').slice(0, 140) + (j.trace_id ? '（trace_id ' + j.trace_id + '）' : '');
         }
-        if (why) throw new Error('MiniMax 没有返回音频：' + why);
+        if (why) throw new Error('MiniMax 没有返回音频：' + why + (authErr ? '；另有站点提示鉴权失败（Key 与所选站点不匹配）' : ''));
         if (authErr) throw authErr;
         throw new Error('连不上 MiniMax。可能是网络问题，或该服务不允许网页直接调用——可以在「接口地址」里填你自己的转发地址。');
     }

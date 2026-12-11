@@ -1000,7 +1000,7 @@ async function cloudFetchTTS(s,cs,signal){if(window._ibSingTTS){var _sgA=await w
   if(prov==='mm'){
     const raw=await res.text();
     let j=null;try{j=JSON.parse(raw)}catch(e){}
-    if(!j||typeof j!=='object')throw new Error('MiniMax 返回的不是音频数据（接口地址可能不对：'+base+'）');
+    if(!j||typeof j!=='object')throw new Error('MiniMax 返回的是网页不是音频（接口地址可能不对）');
     const hx=j&&j.data&&j.data.audio;
     if(!hx)throw new Error('MiniMax 未返回音频'+((j&&j.base_resp&&j.base_resp.status_msg)?('：'+String(j.base_resp.status_msg).slice(0,60)):'')+(j&&j.trace_id?('（trace_id '+j.trace_id+'）'):''));
     let ab=_ibcHexToBuf(hx);
