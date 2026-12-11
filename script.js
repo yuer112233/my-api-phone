@@ -1990,7 +1990,23 @@ function bindListClicks(containerId) {
         const grp = e.target.closest('[data-group]');
         if (grp) { openGroupChat(grp.getAttribute('data-group')); return; }
         const open = e.target.closest('[data-open]');
-        if (open) { openChatWith(open.getAttribute('data-open')); }
+        if (open) {
+            const id = open.getAttribute('data-open');
+            /* 列表头像：双击=拍一拍（单击头像延迟 400ms 再进聊天，避免误判） */
+            if (e.target.closest('.avatar-small')) {
+                const now = Date.now();
+                if (window.__listPat && window.__listPat.id === id && now - window.__listPat.ts < 420) {
+                    clearTimeout(window.__listPat.timer);
+                    window.__listPat = null;
+                    try { doPat(id); } catch (er) { }
+                    return;
+                }
+                if (window.__listPat) clearTimeout(window.__listPat.timer);
+                window.__listPat = { id: id, ts: now, timer: setTimeout(() => { window.__listPat = null; openChatWith(id); }, 400) };
+                return;
+            }
+            openChatWith(id);
+        }
     });
 }
 bindListClicks('contactsList');
@@ -2101,30 +2117,52 @@ on('cdPat', 'change', (e) => {
     saveChars(cs);
 });
 /* 双击 TA 的头像：拍一拍（文案在「聊天详情 → 拍一拍」里改） */
-function doPat() {
-    if (currentGroupId) return;
-    const c = getChars().find(x => x.id === currentChatCharId); if (!c) return;
+function patLine(c) {
     const nm = chatDispName(c) || 'TA';
     const txt = String(c.pat || '').trim();
+    return '👋 你拍了拍「' + nm + '」' + (txt ? '：' + txt : '');
+}
+function patFloat(text) {
+    let el = document.getElementById('patFloat'); if (el) el.remove();
+    el = document.createElement('div');
+    el.id = 'patFloat';
+    el.style.cssText = 'position:fixed;left:50%;top:30%;transform:translateX(-50%);z-index:99999;max-width:78vw;text-align:center;font-size:13px;color:#fff;background:rgba(0,0,0,.74);padding:10px 16px;border-radius:12px;line-height:1.5;word-break:break-word;transition:opacity .4s';
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { try { el.remove(); } catch (e) { } }, 420); }, 1800);
+}
+function doPat(charId) {
+    const id = charId || currentChatCharId; if (!id) return;
+    if (currentGroupId && !charId) return;
+    const c = getChars().find(x => x.id === id); if (!c) return;
+    const line = patLine(c);
+    const room = document.getElementById('chatRoomApp');
+    const inRoom = room && !room.classList.contains('hidden') && String(currentChatCharId) === String(id);
+    if (!inRoom) { patFloat(line); return; }
     const box = document.getElementById('chatBox'); if (!box) return;
     const old = document.getElementById('patTip'); if (old) old.remove();
     const el = document.createElement('div');
     el.id = 'patTip';
     el.style.cssText = 'margin:10px auto 4px;max-width:82%;text-align:center;font-size:12px;color:#8a8a8f;background:rgba(0,0,0,.05);padding:6px 12px;border-radius:12px;line-height:1.5;transition:opacity .4s;word-break:break-word';
-    el.textContent = '👋 你拍了拍「' + nm + '」' + (txt ? '：' + txt : '');
+    el.textContent = line;
     box.appendChild(el);
     box.scrollTop = box.scrollHeight;
     const av = document.getElementById('chatAvatar');
     try { if (av && av.animate) av.animate([{ transform: 'rotate(-10deg)' }, { transform: 'rotate(10deg)' }, { transform: 'rotate(0deg)' }], { duration: 420 }); } catch (e) { }
     setTimeout(() => { el.style.opacity = '0'; setTimeout(() => { try { el.remove(); } catch (e) { } }, 420); }, 2400);
 }
+/* 移动端 dblclick 不可靠：用两次点击间隔自己判定 */
 function bindPat() {
     const av = document.getElementById('chatAvatar');
     if (!av || av._patBound) return;
     av._patBound = 1;
     av.style.cursor = 'pointer';
     av.style.touchAction = 'manipulation';
-    av.addEventListener('dblclick', (e) => { e.preventDefault(); doPat(); });
+    av.addEventListener('click', () => {
+        const now = Date.now();
+        if (now - (av._tapAt || 0) < 420) { av._tapAt = 0; doPat(); }
+        else av._tapAt = now;
+    });
 }
 try { bindPat(); } catch (e) { }
 function pickChatAvatar(field) { // field: 'chatAv'（TA）或 'myChatAv'（我）

@@ -119,6 +119,29 @@ function ibAsrUrl(ep) {
 }
 function ibAsrReady() { var c = ibCallCfg(); return !!(String(c.asrEp || '').trim() && String(c.asrKey || '').trim()); }
 async function ibLoadAsr() { }
+/* 识别纠错：把识别结果里与角色名「只差一个字」的称呼改回角色名（小逸→萧逸、肖逸→萧逸） */
+function ibFixName(t, names) {
+  var s = String(t || ''); if (!s || !names || !names.length) return s;
+  try {
+    var others = [];
+    try { (getChars() || []).forEach(function (c) { if (c && c.name && names.indexOf(c.name) < 0) others.push(String(c.name)); }); } catch (e) { }
+    names.forEach(function (raw) {
+      var nm = String(raw || '').trim(); if (nm.length < 2 || nm.length > 3) return;
+      var out = '', i = 0;
+      while (i < s.length) {
+        var w = s.slice(i, i + nm.length);
+        if (w.length === nm.length && w !== nm && others.indexOf(w) < 0) {
+          var diff = 0, same = 0;
+          for (var k = 0; k < nm.length; k++) { if (w[k] === nm[k]) same++; else diff++; }
+          if (diff === 1 && same >= 1) { out += nm; i += nm.length; continue; }
+        }
+        out += s[i]; i++;
+      }
+      s = out;
+    });
+  } catch (e) { }
+  return s;
+}
 async function vtTranscribeX(blob, mime) {
   var c = ibCallCfg(), url = ibAsrUrl(c.asrEp), key = String(c.asrKey || '').trim();
   if (!url || !key) throw new Error('还没配置语音识别接口（设置 → 聊天 → 通话）');
@@ -129,12 +152,16 @@ async function vtTranscribeX(blob, mime) {
   var fd = new FormData();
   fd.append('file', blob, 'voice.' + (/wav/i.test(mime || '') ? 'wav' : 'webm'));
   fd.append('model', model);
+  /* 人名热词：whisper 用 prompt 当上下文，SenseVoice/FunASR 用 hotwords；不支持的实现会忽略，无害 */
+  var _nm = (function () { try { var a = ibActiveChar() || {}; return [a.name, a.remark].filter(Boolean); } catch (e) { return []; } })();
+  if (_nm.length) { try { fd.append('prompt', '对话里的人名：' + _nm.join('、') + '。'); fd.append('hotwords', _nm.join(' ')); } catch (e) { } }
   var r = await fetch(url, { method: 'POST', headers: { 'Authorization': 'Bearer ' + key }, body: fd });
   var raw = ''; try { raw = await r.text(); } catch (e) { }
   if (!r.ok) throw new Error('识别失败 HTTP ' + r.status + (raw ? ' · ' + raw.slice(0, 90) : ''));
   var j = null; try { j = JSON.parse(raw); } catch (e) { }
   if (!j || typeof j !== 'object') throw new Error('识别接口返回的不是 JSON（' + String(raw).replace(/\s+/g, ' ').slice(0, 90) + '）');
-  return { text: String(j.text || (j.data && j.data.text) || '').trim() };
+  var _tx = String(j.text || (j.data && j.data.text) || '').trim();
+  return { text: ibFixName(_tx, _nm) };
 }
 
 /* ── 礼物目录（emoji 版；不搬 IB 的大体积内联图） ── */
