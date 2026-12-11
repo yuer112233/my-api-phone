@@ -281,16 +281,41 @@
         if (st === 'play') { applyStyle(); updateAvatars(); updateWho(); updateLock(); applyKind(); renderChat(); updateSeek(); updateTime(); }
     }
     const stepRow = (n, html) => '<li><i>' + n + '</i><div>' + html + '</div></li>';
+    const CMD_DOCKER = 'docker run -d --name ncm -p 3000:3000 --restart always binaryify/netease_cloud_music_api';
+    const CMD_NGINX = 'location / {\n  proxy_pass http://127.0.0.1:3000;\n  proxy_set_header Host $host;\n}';
+    const VER_STEPS = stepRow(1, '注册 GitHub，打开 <code>neteasecloudmusicapienhanced/api-enhanced</code>，点右上角 Fork') +
+        stepRow(2, '用 GitHub 登录 vercel.com → Add New → Project → 选刚 fork 的项目 → Deploy') +
+        stepRow(3, '拿到 <code>xxx.vercel.app</code> 开头的地址，粘贴到下面');
     function drawSetup() {
         const g = $('tgGate'); if (!g) return;
-        g.innerHTML = '<div class="tgx-gh"><div class="tgx-gico">' + IC.note + '</div><h2>先接上网易云</h2><p>一起听需要一个你自己的「中转接口」。免费，手机上就能弄，大约 5 分钟。</p></div>' +
+        g.innerHTML = '<div class="tgx-gh"><div class="tgx-gico">' + IC.note + '</div><h2>接上你自己的中转</h2><p>一起听需要一个只属于你的接口。有自己的服务器，三条命令就够。</p></div>' +
             '<ol class="tgx-steps">' +
-            stepRow(1, '注册 GitHub，打开 <code>neteasecloudmusicapienhanced/api-enhanced</code>，点右上角 Fork') +
-            stepRow(2, '用 GitHub 登录 vercel.com → Add New → Project → 选刚 fork 的项目 → Deploy') +
-            stepRow(3, '拿到 <code>xxx.vercel.app</code> 开头的地址，粘贴到下面') + '</ol>' +
+            stepRow(1, '在服务器上把接口跑起来（装了 Docker）：<code class="tgx-cmd" data-copy="' + CMD_DOCKER + '">' + CMD_DOCKER + '</code><span class="tgx-hint">点一下就是复制。没装 Docker 也行：<code>git clone</code> 后 <code>npm i &amp;&amp; node app.js</code></span>') +
+            stepRow(2, '用 Nginx 挂到你的域名上，再申请一张证书：<code class="tgx-cmd" data-copy="' + CMD_NGINX.replace(/\n/g, '&#10;') + '">' + CMD_NGINX.replace(/\n/g, '<br>') + '</code><span class="tgx-hint">然后在服务器执行 <code>certbot --nginx -d ncm.你的域名.com</code>，页面必须是 https，手机才肯连。</span>') +
+            stepRow(3, '把 <code>https://ncm.你的域名.com</code> 这样的地址粘贴到下面') + '</ol>' +
+            '<ol class="tgx-steps hidden" id="tgVerSteps">' + VER_STEPS + '</ol>' +
             '<div class="tgx-form"><input id="tgBase" class="input-text" placeholder="https://你的接口地址" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="tgx-btn solid" id="tgBaseOk">检测并保存</button></div>' +
             '<div class="tgx-msg" id="tgGateMsg"></div>' +
+            '<button class="tgx-link" id="tgVerToggle">没有服务器？换成免费的 Vercel 方案</button>' +
             '<button class="tgx-link" id="tgSkip">暂时不用网易云，只用本地文件 / 直链</button>';
+        if (!g._cp) {
+            g._cp = 1;
+            g.addEventListener('click', (e) => {
+            const c = e.target.closest && e.target.closest('.tgx-cmd'); if (!c) return;
+            const t = c.getAttribute('data-copy') || c.textContent;
+            const say = () => { const m = $('tgGateMsg'); if (m) m.textContent = '已复制，粘贴到服务器上执行'; };
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(say, () => uiAlert('复制失败，长按这段代码手动复制'));
+                else { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); say(); }
+            } catch (err) { uiAlert('复制失败，长按这段代码手动复制'); }
+            });
+        }
+        $('tgVerToggle').addEventListener('click', () => {
+            const box = $('tgVerSteps'), btn = $('tgVerToggle'); if (!box) return;
+            const on = box.classList.contains('hidden');
+            box.classList.toggle('hidden', !on);
+            btn.textContent = on ? '收起 Vercel 方案' : '没有服务器？换成免费的 Vercel 方案';
+        });
         $('tgBaseOk').addEventListener('click', async () => {
             const u = $('tgBase').value.trim(), msg = $('tgGateMsg');
             if (!/^https:\/\//i.test(u)) { msg.textContent = '地址要以 https:// 开头'; return; }

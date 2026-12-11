@@ -95,19 +95,49 @@
 .mk-work-btns button.pri { background: var(--theme-color); color: var(--on-accent); border-color: transparent; }
 .mk-work-btns button.danger { color: var(--danger, #ff4d6d); }
 
+/* 快捷微调 */
+.mk-tweaks { display: flex; flex-wrap: wrap; gap: 6px; max-width: 250px; }
+.mk-tweaks button {
+    padding: 6px 11px; border-radius: 999px; border: .5px dashed color-mix(in srgb, var(--theme-color) 55%, transparent);
+    background: color-mix(in srgb, var(--theme-color) 8%, transparent);
+    color: var(--theme-color); font-size: 12px; cursor: pointer; font-family: inherit;
+}
+.mk-tweaks button:active { transform: scale(.95); background: color-mix(in srgb, var(--theme-color) 18%, transparent); }
+
+/* 沙盒回传到手机层的提示 / 彩纸 */
+.mk-toast {
+    position: absolute; left: 50%; bottom: 64px; transform: translate(-50%, 12px);
+    max-width: 74%; padding: 9px 16px; border-radius: 999px; z-index: 40;
+    background: rgba(40, 30, 36, .86); color: #fff; font-size: 13px; line-height: 1.4;
+    opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .2s ease;
+}
+.mk-toast.on { opacity: 1; transform: translate(-50%, 0); }
+.mk-conf { position: absolute; inset: 0; z-index: 39; pointer-events: none; overflow: hidden; }
+.mk-conf i {
+    position: absolute; top: 58%; width: 8px; height: 12px; opacity: .95;
+    animation: mkConf 1.8s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+@keyframes mkConf {
+    0% { transform: translate(0, 0) rotate(0); opacity: 1; }
+    70% { opacity: 1; }
+    100% { transform: translate(var(--dx), calc(var(--dy) + 260px)) rotate(var(--rt)); opacity: 0; }
+}
+
 /* 预览层（盖在 App / 桌面之上，但让状态栏正常显示） */
 .mk-viewer {
     position: absolute; inset: 0; z-index: 20; background: var(--bg-color);
     display: flex; flex-direction: column; padding-top: 48px;
     animation: appIn .18s ease-out;
 }
+.mk-viewer { --mk-accent: var(--theme-color); }
 .mk-vbar {
     flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 12px;
     border-bottom: .5px solid var(--border-color);
-    background: color-mix(in srgb, var(--card-bg) 86%, transparent);
+    background: color-mix(in srgb, var(--mk-accent) 9%, var(--card-bg));
     backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     font-size: 16px; font-weight: 600; color: var(--text-main, #222);
 }
+.mk-vbar span { color: var(--mk-accent); }
 .mk-vbar button { border: none; background: none; cursor: pointer; font-size: 15px; font-weight: 400; color: var(--accent-text, var(--theme-color)); padding: 6px 4px; }
 .mk-vbar span { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-vsp { flex: 0 0 46px !important; }
