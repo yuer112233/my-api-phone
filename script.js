@@ -130,7 +130,15 @@ async function apiFetch(url, init) {
 // 读 JSON；地址填成网页、或返回非 OpenAI 格式时给出明白的提示
 async function apiJson(r) {
     const t = await r.text(); let j;
-    try { j = JSON.parse(t); } catch (e) { throw new Error('接口返回的不是正常数据（可能把网页地址当成了接口地址，请检查地址）'); }
+    try { j = JSON.parse(t); } catch (e) {
+        const txt = String(t || '');
+        const own = !!document.title && txt.indexOf(document.title) >= 0;
+        const html = /^\s*</.test(txt);
+        if (own) throw new Error('拿回来的是本应用自己的首页，不是接口数据——说明这台手机上「打开应用的方式」（Web2App / 离线打包的容器）把网络请求拦截了。请用手机浏览器直接打开应用网址（或关闭容器的离线模式）再试。');
+        throw new Error(html
+            ? '接口返回的是网页，不是接口数据（检查接口地址是否填成了网页，或当前网络是否被拦截）'
+            : '接口返回的不是正常数据（可能把网页地址当成了接口地址，请检查地址）');
+    }
     if (j && j.error && !j.choices) { const e = j.error; throw new Error('接口报错：' + String(typeof e === 'string' ? e : (e.message || JSON.stringify(e))).slice(0, 200)); }
     if (!j || !j.choices || !j.choices[0] || !j.choices[0].message) throw new Error('接口返回的格式不对（不是 OpenAI 兼容格式），请检查地址是否填对');
     return j;
