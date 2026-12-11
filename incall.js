@@ -248,6 +248,8 @@
                 addLog(d.charId, { id: uid(), ts: d.startedAt || Date.now(), charId: d.charId, dir: 'out', type: d.video ? 'video' : 'voice', status: (d.seconds || 0) > 0 ? 'answered' : 'cancelled', sec: d.seconds || 0, transcript: d.transcript || [], read: true });
             }
             window.__ibcCallCharId = null;
+            /* 通话内容已在聊天历史里：挂断后推进一次记忆整理（记忆+ 开着、够条数才会真正抽取） */
+            try { if (window.MemPlus && typeof window.MemPlus.digest === 'function') setTimeout(function () { try { window.MemPlus.digest(d.charId, false); } catch (e) { } }, 1500); } catch (e) { }
             badge(); refreshEntry();
         } catch (e) { }
     });

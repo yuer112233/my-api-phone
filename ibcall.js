@@ -57,7 +57,8 @@ Object.defineProperty(window, '_about', { configurable: true, get: function () {
 
 /* ── 通话设置（localStorage: ibcallCfg） ── */
 let _callS = null;
-function _callDef() { return { id: 'callSettings', on: true, voiceFrom: 'chat', tts: 'sys', sysVoice: '', rate: 1, vol: 1, bargein: true, ep: '', key: '', model: '', voice: '', provider: 'oai', gid: '', lang: '', perApi: {}, hb: false, hbSec: 45, vidQ: 'm', vidSee: 'turn', vidGift: true, vidSnap: true, vidTts: '', vidFace: 'user', vision: true }; }
+var _ibReadThought = false;   /* 通话时是否把 [心声:…] 也念出来（默认不念） */
+function _callDef() { return { id: 'callSettings', on: true, voiceFrom: 'chat', readThought: false, tts: 'sys', sysVoice: '', rate: 1, vol: 1, bargein: true, ep: '', key: '', model: '', voice: '', provider: 'oai', gid: '', lang: '', perApi: {}, hb: false, hbSec: 45, vidQ: 'm', vidSee: 'turn', vidGift: true, vidSnap: true, vidTts: '', vidFace: 'user', vision: true }; }
 async function loadCALL(force) {
   if (_callS && !force) return _callS;
   let r = null; try { r = JSON.parse(store.getItem('ibcallCfg') || 'null'); } catch (e) { r = null; }
@@ -204,6 +205,10 @@ function _ibcWavEncode(chunks,rate){
 function _ibcSpeechSan(s){
   s=String(s||'');
   try{var _tq=s.match(/^\s*【语气[:：]\s*([^】]{1,6})】\s*/);if(_tq){window._ibToneHint=_tq[1].trim();s=s.slice(_tq[0].length)}}catch(e){}/* 语气标记只给合成端：念前剥掉、系统语音不念 */
+  if(!_ibReadThought){/* 心声默认不念：完整标签整段剥掉，流式中途未闭合的先截断，避免把心里话读出来 */
+    s=s.replace(/[\[［【]\s*心\s*声\s*[:：][\s\S]*?[\]］】]/g,' ');
+    s=s.replace(/[\[［【]\s*心\s*声\s*[:：]?[\s\S]*$/,' ');
+  }
   var F='(?:(?:ws|mem|cal|ib|bt|am|make|beyond|mcp|tool|file|fs)_[a-z0-9_]*|tool|run|think|thinking|mcp|ibvoice|find|replace)';
   s=s.replace(new RegExp('<('+F+')\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>','gi'),' ');
   s=s.replace(new RegExp('<'+F+'\\b[^>]*\\/>','gi'),' ');/* 只吃自闭合；未闭合的开标签交给下一步截断，流式中途不念出指令正文 */
@@ -578,6 +583,7 @@ async function openCall(opts){
   if(!c){ibToast('先打开一个对话再拨打');return}
   const cs=await loadCALL();
   if(cs.on===false){ibToast('语音通话已关闭（设置 → 聊天 → 通话 可重新开启）');return}
+  _ibReadThought=(cs.readThought===true);
   if(wantVid&&!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){ibToast(window.isSecureContext?'这台环境没有摄像头通道——想聊就从菜单拨语音通话':'非 HTTPS 环境开不了摄像头——想聊就从菜单拨语音通话');return}
   await ibLoadAsr();
   asrOff=!ibAsrReady();
@@ -1689,6 +1695,8 @@ window.startCall = function (type) { startIBCall(type === 'video'); };
       + '<label>TA 的声音</label><select id="ibcVoiceFrom" class="input-text"><option value="chat">跟随「语音」里的设置（推荐）</option><option value="sys">系统语音（免费）</option><option value="off">只显示字幕，不出声</option></select>'
       + '<p class="hint-line" id="ibcVoiceInfo"></p>'
       + '<label>通话音量 <b id="ibcVolV"></b></label><input id="ibcVol" type="range" min="0.1" max="1" step="0.05">'
+      + '<div class="cell-item" style="padding:8px 0"><span>通话时念出 TA 的心声</span><label class="switch"><input id="ibcThought" type="checkbox"><span class="slider"></span></label></div>'
+      + '<p class="hint-line">关掉后，TA 的「心声」只当旁白，不会被读出来（默认关闭）。</p>'
       + '<p class="section-title" style="margin-top:14px">语音识别（你说的话转文字）</p>'
       + '<label>识别接口地址</label><input id="ibcAsrEp" class="input-text" placeholder="例如 https://api.siliconflow.cn/v1 或 https://api.openai.com/v1">'
       + '<label>识别 Key</label><input id="ibcAsrKey" class="input-text" placeholder="OpenAI 兼容的 Key">'
@@ -1735,6 +1743,7 @@ window.startCall = function (type) { startIBCall(type === 'video'); };
       $s('ibcAsrEp').value = c.asrEp || ''; $s('ibcAsrKey').value = c.asrKey || '';
       setAsrModel(c.asrModel || guessAsr(c.asrEp || ''));
       $s('ibcVision').checked = c.vision !== false; $s('ibcBarge').checked = c.bargein !== false;
+      $s('ibcThought').checked = c.readThought === true;
       $s('ibcHb').checked = c.hb === true; $s('ibcHbSec').value = c.hbSec || 45;
       $s('ibcVidQ').value = c.vidQ || 'm'; $s('ibcVidSee').value = c.vidSee || 'turn';
       $s('ibcVidSnap').checked = c.vidSnap !== false; $s('ibcVidGift').checked = c.vidGift !== false;
@@ -1747,7 +1756,7 @@ window.startCall = function (type) { startIBCall(type === 'video'); };
       var c = Object.assign({}, cfg(), {
         on: $s('ibcOn').checked, voiceFrom: $s('ibcVoiceFrom').value, vol: parseFloat($s('ibcVol').value) || 1,
         asrEp: $s('ibcAsrEp').value.trim(), asrKey: $s('ibcAsrKey').value.trim(), asrModel: getAsrModel(),
-        vision: $s('ibcVision').checked, bargein: $s('ibcBarge').checked,
+        vision: $s('ibcVision').checked, bargein: $s('ibcBarge').checked, readThought: $s('ibcThought').checked,
         hb: $s('ibcHb').checked, hbSec: Math.max(20, Math.min(600, parseInt($s('ibcHbSec').value, 10) || 45)),
         vidQ: $s('ibcVidQ').value, vidSee: $s('ibcVidSee').value,
         vidSnap: $s('ibcVidSnap').checked, vidGift: $s('ibcVidGift').checked
