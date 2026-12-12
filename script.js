@@ -754,7 +754,7 @@ setTimeout(() => {
 }, 500);
 
 // ---------- 6. 界面切换 ----------
-const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio', 'agent'];
+const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio'];
 
 function openApp(appName, fromPop) {
     document.getElementById('desktop').classList.add('hidden');
@@ -772,7 +772,6 @@ function openApp(appName, fromPop) {
     if (appName === 'nest') enterNest();
     if (appName === 'intimate') refreshIntimatePanel();
     if (appName === 'worldbook') showWBList();
-    if (appName === 'agent' && window.MK && window.MK.enter) window.MK.enter();
     if (appName === 'radio' && window.RADIO && window.RADIO.enter) window.RADIO.enter();
     if (appName === 'tarot' && typeof window.renderTarotApp === 'function') window.renderTarotApp();
     if (appName === 'flight' && typeof window.renderFlightApp === 'function') window.renderFlightApp();
@@ -5531,7 +5530,6 @@ const HOME_APPS = [
     { id: 'games', name: '心动小游戏', cls: 'games-icon', face: '(๑˃ᴗ˂)ﻭ', go: () => openApp('games') },
     { id: 'period', name: '经期', cls: 'period-icon', face: '(◍•ᴗ•◍)', go: () => openApp('period') },
     { id: 'toolkit', name: '生活', cls: 'toolkit-icon', face: '(ง˘ω˘)ว', go: () => openApp('toolkit') },
-    { id: 'agent', name: 'Agent 工坊', cls: 'agent-icon', face: '(๑•̀ㅂ•́)و', go: () => openApp('agent') },
     { id: 'radio', name: '深夜电台', cls: 'radio-icon', face: '( ˘ ³˘)', go: () => openApp('radio') },
     { id: 'worldbook', name: '世界书', cls: 'worldbook-icon', face: '(◕ᴗ◕✿)', go: () => openWorldbook('home') },
     { id: 'theme', name: '主题', cls: 'theme-icon', face: '(灬╹ω╹灬)', go: () => openApp('theme') },
