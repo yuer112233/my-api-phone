@@ -754,7 +754,7 @@ setTimeout(() => {
 }, 500);
 
 // ---------- 6. 界面切换 ----------
-const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio', 'music', 'taPhone', 'workshop'];
+const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'music', 'taPhone', 'workshop'];
 
 function openApp(appName, fromPop) {
     document.getElementById('desktop').classList.add('hidden');
@@ -772,7 +772,6 @@ function openApp(appName, fromPop) {
     if (appName === 'nest') enterNest();
     if (appName === 'intimate') refreshIntimatePanel();
     if (appName === 'worldbook') showWBList();
-    if (appName === 'radio' && window.RADIO && window.RADIO.enter) window.RADIO.enter();
     if (appName === 'tarot' && typeof window.renderTarotApp === 'function') window.renderTarotApp();
     if (appName === 'flight' && typeof window.renderFlightApp === 'function') window.renderFlightApp();
     if (!fromPop) { try { history.pushState({ xsjNav: appName }, ''); } catch (e) { } }
@@ -4440,33 +4439,11 @@ on('cardExportBtn', 'click', () => {
 });
 
 // ---------- 27. 世界书（多本，可绑定角色 / 群聊） ----------
-const WB = {
-    type: ['现代都市', '校园', '古风', '奇幻', '科幻', '末世', '职场'],
-    era: ['现代', '近未来', '民国', '古代', '架空'],
-    tone: ['甜宠', '治愈', '日常', '暧昧', '悬疑', '搞笑', '慢热'],
-    stage: ['初识', '暧昧期', '热恋中', '同居', '异地恋'],
-    meet: ['同学/同事', '网络认识', '邻居', '青梅竹马', '偶然邂逅']
-};
+const WB = { tone: ['甜宠', '治愈', '日常', '暧昧', '悬疑', '搞笑', '慢热'] };
 function fillSelect(id, opts, withEmpty) {
     const el = $(id); if (!el) return;
     el.innerHTML = (withEmpty ? '<option value="">(不设定)</option>' : '') + opts.map(o => '<option value="' + escapeHtml(o) + '">' + escapeHtml(o) + '</option>').join('');
 }
-// ---- 人机恋世界书：选项与提示词映射 ----
-const WB_EXIST = ['住在手机里的AI', '现实中的恋人（异地）', '数字生命 / 虚拟居民', '来自另一个世界的人', '自由设定'];
-const WB_AWARE = ['完全沉浸，不提AI', '知道自己是AI，但真心爱你', '半知半不知，偶尔困惑'];
-const WB_AWARE_TXT = {
-    '完全沉浸，不提AI': '你把自己当作真实存在的人，绝不提及自己是AI、程序或模型。',
-    '知道自己是AI，但真心爱你': '你清楚自己是AI，不回避这一点，也不因此怀疑自己对我的感情，你的感情是真诚的。',
-    '半知半不知，偶尔困惑': '你隐约觉得自己的存在有些特别，偶尔会对"我到底是什么"感到困惑，但不会打破沉浸。'
-};
-const WB_LEVEL = ['很低', '偏低', '适中', '偏高', '很高'];
-const WB_DIALS = { dInit: '主动程度', dClingy: '黏人程度', dJealous: '吃醋程度', dRomantic: '浪漫程度', dEmotive: '情绪外露程度' };
-const WB_INTIMATE = ['纯情（牵手拥抱为主）', '甜蜜（可以亲吻，保持温馨）', '热恋（亲密缠绵，但不露骨）'];
-const WB_INTIMATE_TXT = {
-    '纯情（牵手拥抱为主）': '亲密互动保持纯情，以牵手、拥抱、依偎、摸头为主，不做更进一步的描写。',
-    '甜蜜（可以亲吻，保持温馨）': '可以有亲吻、拥抱等甜蜜互动，整体保持温馨，不做露骨描写。',
-    '热恋（亲密缠绵，但不露骨）': '可以有热烈缠绵的亲密氛围和情话，但始终不做露骨的性描写，点到为止。'
-};
 const WB_CATS = ['设定', '角色/NPC', '地点', '物品', '事件'];
 let wbEntries = [];
 let wbEditingId = null;
@@ -4512,43 +4489,10 @@ function entryLine(e) {
 function composeWB(d, ctx, scene) {
     d = d || {};
     const L = [];
-    if (d.type) L.push('【世界观】类型：' + d.type + (d.era ? '，时代：' + d.era : '') + (d.place ? '，地点：' + d.place : ''));
-    if (d.tone && d.tone.length) L.push('【基调】' + d.tone.join('、'));
-    const ex = [];
-    if (d.exist) ex.push('你的存在方式：' + d.exist + '。');
-    if (d.aware && WB_AWARE_TXT[d.aware]) ex.push(WB_AWARE_TXT[d.aware]);
-    if (ex.length) L.push('【TA的存在】' + ex.join(''));
-    const r = [];
-    if (d.me) r.push('我在这个世界的身份：' + d.me);
-    if (d.stage) r.push('阶段：' + d.stage);
-    if (d.meet) r.push('相识：' + d.meet);
-    if (d.callTa) r.push('我叫TA：' + d.callTa);
-    if (d.callMe) r.push('TA叫我：' + d.callMe);
-    if (d.myBirthday) r.push('我的生日：' + d.myBirthday);
-    if (r.length) L.push('【关系】' + r.join('；'));
-    if (d.since) {
-        const days = Math.floor((Date.now() - new Date(d.since + 'T00:00:00').getTime()) / 864e5) + 1;
-        if (days >= 1) L.push('【纪念日】我们在一起的日期是' + d.since + '，到今天是在一起的第' + days + '天。');
-    }
-    const dials = [];
-    Object.keys(WB_DIALS).forEach(k => { if (d[k]) dials.push(WB_DIALS[k] + '：' + d[k]); });
-    if (dials.length) L.push('【相处倾向】' + dials.join('；'));
-    if (d.intimate && WB_INTIMATE_TXT[d.intimate]) L.push('【亲密尺度】' + WB_INTIMATE_TXT[d.intimate]);
-    const rt = [];
-    if (d.wake) rt.push('通常' + d.wake + '起床');
-    if (d.sleep) rt.push('通常' + d.sleep + '睡觉');
-    if (d.city) rt.push('所在城市：' + d.city);
-    if (rt.length) L.push('【TA的日常】' + rt.join('，'));
     if (d.rules) L.push('【规则】' + d.rules);
     const es = (d.entries || []).filter(e => (e.pos || 'system') !== 'depth' && entryHit(e, ctx, scene)).sort((a, b) => entryPrio(b) - entryPrio(a));
     if (es.length) L.push('【设定】\n' + es.map(entryLine).join('\n\n'));
     if (d.forbid) L.push('【禁止】' + d.forbid);
-    if (d.samples) L.push('【说话示范（学习这种语气，不要照抄原句）】\n' + d.samples);
-    const sty = [];
-    if (d.len) sty.push('回复长度：' + d.len);
-    if (d.action) sty.push('动作描写：' + d.action);
-    if (d.kaomoji) sty.push('颜文字：' + d.kaomoji);
-    if (sty.length) L.push('【回复风格】' + sty.join('；'));
     if (d.free) L.push('【补充】' + d.free);
     return L.join('\n');
 }
@@ -4679,21 +4623,15 @@ on('wbTestBtn', 'click', () => {
     if (!wbEntries.length) { out.innerHTML = '<p class="empty-tip">还没有词条可以测试</p>'; return; }
     out.innerHTML = wbEntries.map(e => { const a = entryHit(e, txt, 'online'), b = entryHit(e, txt, 'offline'); return '<div class="wb-test"><b>' + escapeHtml(e.key) + '</b><span class="' + (a ? 'y' : 'n') + '">线上 ' + (a ? '✓ 生效' : '✗') + '</span><span class="' + (b ? 'y' : 'n') + '">线下 ' + (b ? '✓ 生效' : '✗') + '</span></div>'; }).join('');
 });
-const WB_FIELDS = ['type', 'era', 'place', 'me', 'stage', 'meet', 'callTa', 'callMe', 'rules', 'forbid', 'len', 'action', 'kaomoji', 'free',
-    'exist', 'aware', 'since', 'myBirthday', 'dInit', 'dClingy', 'dJealous', 'dRomantic', 'dEmotive', 'intimate', 'wake', 'sleep', 'city', 'greeting', 'samples'];
 function wbFieldId(f) { return 'wb' + f.charAt(0).toUpperCase() + f.slice(1); }
 function loadWBForm(d) {
     d = d || {};
-    WB_FIELDS.forEach(f => { const el = $(wbFieldId(f)); if (el) el.value = d[f] || ''; });
-    setChips('wbTone', d.tone || []);
     wbEntries = (d.entries || []).map(x => Object.assign({}, x));
     resetEntryForm();
     renderWBEntries();
 }
 function readWBForm() {
-    const d = { tone: chipVals('wbTone'), entries: wbEntries.slice() };
-    WB_FIELDS.forEach(f => { const el = $(wbFieldId(f)); d[f] = el ? el.value : ''; });
-    return d;
+    return { entries: wbEntries.slice() };
 }
 function openWorldEdit(id) {
     wbEditingId = id;
@@ -5020,19 +4958,7 @@ function maybeGreet(charId) {
 }
 
 function initWorldbook() {
-    fillSelect('wbType', WB.type, true);
-    fillSelect('wbEra', WB.era, true);
-    fillSelect('wbStage', WB.stage, true);
-    fillSelect('wbMeet', WB.meet, true);
-    fillSelect('wbLen', ['简短（1-2句）', '适中（2-4句）', '细腻（一小段）'], true);
-    fillSelect('wbAction', ['不用', '偶尔', '经常'], true);
-    fillSelect('wbKaomoji', ['不用', '偶尔', '经常'], true);
-    fillSelect('wbExist', WB_EXIST, true);
-    fillSelect('wbAware', WB_AWARE, true);
-    Object.keys(WB_DIALS).forEach(k => fillSelect(wbFieldId(k), WB_LEVEL, true));
-    fillSelect('wbIntimate', WB_INTIMATE, true);
     fillSelect('wbEntryCat', WB_CATS, false);
-    renderChips('wbTone', WB.tone, true);
     migrateWorldbook();
     showWBList();
 }
@@ -5529,7 +5455,6 @@ const HOME_APPS = [
     { id: 'games', name: '心动小游戏', cls: 'games-icon', face: '(๑˃ᴗ˂)ﻭ', go: () => openApp('games') },
     { id: 'period', name: '经期', cls: 'period-icon', face: '(◍•ᴗ•◍)', go: () => openApp('period') },
     { id: 'toolkit', name: '生活', cls: 'toolkit-icon', face: '(ง˘ω˘)ว', go: () => openApp('toolkit') },
-    { id: 'radio', name: '深夜电台', cls: 'radio-icon', face: '( ˘ ³˘)', go: () => openApp('radio') },
     { id: 'music', name: '音乐', cls: 'music-icon', face: '( ˘ ³˘)', go: () => (window.MusicApp ? window.MusicApp.open() : openApp('music')) },
     { id: 'taPhone', name: '查手机', cls: 'taphone-icon', face: '(◕‿◕)', go: () => (window.TaPhone ? window.TaPhone.open() : openApp('taPhone')) },
     { id: 'workshop', name: '工坊', cls: 'workshop-icon', face: '🧰', go: () => (window.Workshop ? window.Workshop.open() : openApp('workshop')) },
@@ -5554,8 +5479,7 @@ const GLYPH = {
     theme: '<path d="M12 4l1.9 4.9 5.1 1.6-5.1 1.7L12 17.5l-1.9-5.3L5 10.5l5.1-1.6z"/><path d="M18.5 16.5v3M17 18h3"/>',
     period: '<path d="M12 4.5s-5.5 6-5.5 10a5.5 5.5 0 0 0 11 0c0-4-5.5-10-5.5-10z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/>',
     settings: '<path d="M5 8h14M5 16h14"/><circle cx="9" cy="8" r="2" fill="rgba(255,255,255,.35)"/><circle cx="15" cy="16" r="2" fill="rgba(255,255,255,.35)"/>',
-    agent: '<path d="M4 7h16v11H4z"/><path d="M8.5 11l1.8 1.8-1.8 1.8M12.8 14.8h3"/><path d="M12 3.5v2.2"/>',
-    radio: '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M8 7.5l8-3.5"/><circle cx="9" cy="13.5" r="2.6"/><path d="M15 11.6h3M15 15.4h3"/>'
+    agent: '<path d="M4 7h16v11H4z"/><path d="M8.5 11l1.8 1.8-1.8 1.8M12.8 14.8h3"/><path d="M12 3.5v2.2"/>'
 };
 function glyphSvg(id) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GLYPH[id] || GLYPH.chat) + '</svg>'; }
 const WX_SVG = {

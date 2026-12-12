@@ -206,7 +206,7 @@ setTimeout(function(){var d=document.documentElement;if(d.classList.contains('ap
     /* 启动加载器（第 1 步）：页面一打开就并行下载全部脚本。每个文件单独设超时、失败自动重试 3 次（间隔 0.4/0.8/1.6 秒），
        手机网络刚唤醒、偶尔抖一下时，不会再因为某一个文件失败就让整个页面半途而废。执行顺序由页面底部的加载器保证。 */
     (function(){
-      var B='20261212v208',files=['script.js','floors.js','netease.js','music-app.js','ta-phone.js','workshop.js','games.js','flight.js','flight-love.js','board-core.js','board.js','tarot.js','tarot-fun.js','life.js','home.js','home-folder.js','tts.js','period.js','memory.js','card-import.js','forum.js','forum-x.js','forum-hot.js','map.js','couple.js','homeland-art.js','homeland-items.js','homeland-char.js','homeland.js','shop-extra.js','phone-swap.js','takeover.js','avatar-sense.js','chat-imsg.js','match.js','chat-extra.js','agenda.js','countdown.js','changelog-data.js','notice.js','feedback.js','icost.js','fanfic.js','fanfic-shelf.js','fanfic-skin.js','drama.js','fanfare.js','study-data.js','study.js','doodle.js','mythemes.js','wbshelf.js','photo-stack.js','cwidget.js','hart.js','lockart.js','deskplus.js','fxw.js','album.js','backup.js','v30.js','v31.js','v32.js','v33.js','v34.js','deskicon.js','memapi.js','v35.js','v36.js','v37.js','v38.js','v39.js','v40.js','v41.js','v42.js','v43.js','memory-plus.js','mind.js','memory-palace.js','xhs-lite.js','mascot.js','rulebook.js','incall.js','i18n-data.js','i18n-extra.js','i18n-v46.js','i18n-tw.js','persona.js','fonts.js','translate.js','i18n.js','tools.js','settings-nav.js','wxcss.js','theme-nav.js','night.js','reset-look.js','storage-info.js','v46.js','v48.js','v50.js','v51.js','v52.js','v53.js','v54.js','svg-guard.js','photo-send.js','moment-cmt.js','v85.js','v86.js','v87.js','v88.js','mehub.js','modelpick.js','think.js','chatfile.js','csstpl.js','onrep.js','wbguard.js','persona-lock.js','ibcall.js','radio.js'],jobs={};
+      var B='20261212v208',files=['script.js','floors.js','netease.js','music-app.js','ta-phone.js','workshop.js','games.js','flight.js','flight-love.js','board-core.js','board.js','tarot.js','tarot-fun.js','life.js','home.js','home-folder.js','tts.js','period.js','memory.js','card-import.js','forum.js','forum-x.js','forum-hot.js','map.js','couple.js','homeland-art.js','homeland-items.js','homeland-char.js','homeland.js','shop-extra.js','phone-swap.js','takeover.js','avatar-sense.js','chat-imsg.js','match.js','chat-extra.js','agenda.js','countdown.js','changelog-data.js','notice.js','feedback.js','icost.js','fanfic.js','fanfic-shelf.js','fanfic-skin.js','drama.js','fanfare.js','study-data.js','study.js','doodle.js','mythemes.js','wbshelf.js','photo-stack.js','cwidget.js','hart.js','lockart.js','deskplus.js','fxw.js','album.js','backup.js','v30.js','v31.js','v32.js','v33.js','v34.js','deskicon.js','memapi.js','v35.js','v36.js','v37.js','v38.js','v39.js','v40.js','v41.js','v42.js','v43.js','memory-plus.js','mind.js','memory-palace.js','xhs-lite.js','rulebook.js','incall.js','i18n-data.js','i18n-extra.js','i18n-v46.js','i18n-tw.js','persona.js','fonts.js','translate.js','i18n.js','tools.js','settings-nav.js','wxcss.js','theme-nav.js','night.js','reset-look.js','storage-info.js','v46.js','v48.js','v50.js','v51.js','v52.js','v53.js','v54.js','svg-guard.js','photo-send.js','moment-cmt.js','v85.js','v86.js','v87.js','v88.js','mehub.js','modelpick.js','think.js','chatfile.js','csstpl.js','onrep.js','wbguard.js','persona-lock.js','ibcall.js'],jobs={};
       function get(f,n){n=n||0;
         return new Promise(function(res,rej){
           var ctl=window.AbortController?new AbortController():null,to=setTimeout(function(){try{ctl&&ctl.abort()}catch(e){}rej(new Error('timeout'))},30000);   // 只管「迟迟没有响应」；响应一到就撤掉计时，慢网络下载大文件不会被误杀
@@ -986,7 +986,7 @@ if(__on){window.__xsjNightOn=true;var __r=document.documentElement;__r.classList
             <div class="app-header"><button onclick="wbBack()">‹ 返回</button><span id="wbTitle">世界书</span><span></span></div>
             <div class="scroll-area padded">
                 <div id="wbListPane">
-                    <p class="hint-line">每本世界书是一个独立的世界。角色可以绑定一本或多本，群聊也可以单独选择</p>
+                    <p class="hint-line">世界书 = 一本设定集。创建一本，把词条放进去，再挂到需要的角色上。支持导入 txt / md / json / docx 文件</p>
                     <div id="wbList"></div>
                     <button id="wbNewBtn" class="btn-primary">＋ 新建世界书</button>
                     <button id="wbImportBtn" class="btn-secondary">导入世界书文件</button>
@@ -1009,58 +1009,11 @@ if(__on){window.__xsjNightOn=true;var __r=document.documentElement;__r.classList
                         <input id="wbName" type="text" class="input-text" placeholder="如：校园日常 / 末世求生" maxlength="20">
                     </div>
                     <div id="wbBindBox">
-                        <p class="section-title">使用这个世界的角色（可多选）</p>
+                        <p class="section-title">使用这本书的角色（可多选）</p>
                         <div id="wbBindChars" class="chips"></div>
                     </div>
-                    <p class="section-title">世界观</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>世界类型</span><select id="wbType"></select></div>
-                        <div class="ui-row"><span>时代背景</span><select id="wbEra"></select></div>
-                        <div class="ui-row"><span>主要地点</span><input id="wbPlace" class="wb-input" type="text" placeholder="如：上海 / 学校"></div>
-                    </div>
-                    <p class="section-title">故事基调（可多选）</p>
-                    <div id="wbTone" class="chips"></div>
-                    <details id="wbAdvanced" class="wb-adv"><summary>角色与关系设定（可选）</summary>
-                    <p class="hint-line">这些内容在「创建人物」里已经填过的话，这里不用再填；只想给这个世界单独补充时再展开。</p>
-                    <p class="section-title">TA 的存在</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>存在方式</span><select id="wbExist"></select></div>
-                        <div class="ui-row"><span>对自己的认知</span><select id="wbAware"></select></div>
-                        <div class="ui-row"><span>在一起的日期</span><input id="wbSince" class="wb-input" type="date"></div>
-                        <div class="ui-row"><span>我的生日</span><input id="wbMyBirthday" class="wb-input" type="text" placeholder="如：3月8日"></div>
-                    </div>
-                    <p class="section-title">你和TA的关系</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>我的身份</span><input id="wbMe" class="wb-input" type="text" placeholder="如：转学生 / 公子"></div>
-                        <div class="ui-row"><span>关系阶段</span><select id="wbStage"></select></div>
-                        <div class="ui-row"><span>相识方式</span><select id="wbMeet"></select></div>
-                        <div class="ui-row"><span>我叫TA</span><input id="wbCallTa" class="wb-input" type="text" placeholder="如：宝贝"></div>
-                        <div class="ui-row"><span>TA叫我</span><input id="wbCallMe" class="wb-input" type="text" placeholder="如：笨蛋"></div>
-                    </div>
-                    <p class="section-title">相处倾向</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>主动程度</span><select id="wbDInit"></select></div>
-                        <div class="ui-row"><span>黏人程度</span><select id="wbDClingy"></select></div>
-                        <div class="ui-row"><span>吃醋程度</span><select id="wbDJealous"></select></div>
-                        <div class="ui-row"><span>浪漫程度</span><select id="wbDRomantic"></select></div>
-                        <div class="ui-row"><span>情绪外露程度</span><select id="wbDEmotive"></select></div>
-                    </div>
-                    <p class="section-title">亲密尺度</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>互动尺度</span><select id="wbIntimate"></select></div>
-                    </div>
-                    <p class="section-title">TA 的日常</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>起床时间</span><input id="wbWake" class="wb-input" type="text" placeholder="如：7:30"></div>
-                        <div class="ui-row"><span>睡觉时间</span><input id="wbSleep" class="wb-input" type="text" placeholder="如：23:30"></div>
-                        <div class="ui-row"><span>所在城市</span><input id="wbCity" class="wb-input" type="text" placeholder="如：上海"></div>
-                    </div>
-                    </details>
-                    <p class="section-title">世界规则与禁忌</p>
-                    <textarea id="wbRules" class="input-textarea" placeholder="特别的规则..."></textarea>
-                    <textarea id="wbForbid" class="input-textarea" placeholder="不希望出现的内容..."></textarea>
-                    <p class="section-title">重要设定词条</p>
-                    <p class="hint-line">每条词条可以设置：什么时候生效（常驻 / 关键词 / 正则）、放在哪里（设定区，或按深度插入聊天记录）、在哪种场景生效（线上聊天 / 线下剧情）。</p>
+                    <p class="section-title">词条</p>
+                    <p class="hint-line">每条词条可以设置：什么时候生效（常驻 / 关键词 / 正则）、放在哪里（设定区，或按深度插入聊天记录）、在哪种场景生效（线上聊天 / 线下剧情）。常驻词条每次聊天都会带上；关键词词条聊到触发词才带上，省 token。</p>
                     <div id="wbEntries"></div>
                     <div class="entry-add" id="wbEntryForm">
                         <p class="hint-line" id="wbEntryMode0" style="margin:0 0 6px;"></p>
@@ -1087,17 +1040,6 @@ if(__on){window.__xsjNightOn=true;var __r=document.documentElement;__r.classList
                         <button id="wbTestBtn" class="btn-small">测试</button>
                         <div id="wbTestOut"></div>
                     </div>
-                    <p class="section-title">回复风格</p>
-                    <div class="cell-group">
-                        <div class="ui-row"><span>回复长度</span><select id="wbLen"></select></div>
-                        <div class="ui-row"><span>动作描写</span><select id="wbAction"></select></div>
-                        <div class="ui-row"><span>颜文字</span><select id="wbKaomoji"></select></div>
-                    </div>
-                    <p class="section-title">开场白与说话示范</p>
-                    <textarea id="wbGreeting" class="input-textarea" placeholder="开场白：第一次打开和TA的聊天时，TA 会先说这段话（可用 {{user}} 代表你的昵称，{{char}} 代表TA的名字）"></textarea>
-                    <textarea id="wbSamples" class="input-textarea" placeholder="说话示范：写几句TA平时的语气，比如&#10;我：今天好累&#10;TA：过来，肩膀借你。累了就别硬撑，嗯？"></textarea>
-                    <p class="section-title">自由补充</p>
-                    <textarea id="wbFree" class="input-textarea" placeholder="其他设定..."></textarea>
                     <p id="wbStats" class="hint-line"></p>
                     <button id="saveWorldbookBtn" class="btn-primary">保存</button>
                     <button id="wbExportBtn" class="btn-secondary">导出这本世界书（JSON）</button>
@@ -1247,31 +1189,6 @@ if(__on){window.__xsjNightOn=true;var __r=document.documentElement;__r.classList
                 </div>
             </div>
             <div class="mk-pane hidden" id="mkWorksPane"></div>
-        </div>
-
-        <!-- ========== 深夜电台 ========== -->
-        <div id="radioApp" class="app-screen hidden rd-screen">
-            <div class="app-header">
-                <button onclick="goHome()">‹ 返回</button>
-                <span id="rdTitle">深夜电台</span>
-                <span><button class="hdr-btn" id="rdEpBtn">回放</button></span>
-            </div>
-            <div class="rd-body" id="rdBody">
-                <div class="rd-dial" id="rdDial"></div>
-                <div class="rd-stage">
-                    <b class="rd-freq" id="rdFreq">90.6</b>
-                    <div class="rd-meta"><small>凛凛调频</small><span id="rdSub">把今晚讲成一个故事</span></div>
-                </div>
-                <div class="rd-wave" id="rdWave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-                <div class="rd-feed" id="rdFeed"></div>
-                <div class="rd-foot">
-                    <div class="rd-talk">
-                        <input id="rdInput" type="text" placeholder="写一张便签，递给电台…" autocomplete="off">
-                        <button id="rdSend" type="button">递过去</button>
-                    </div>
-                    <button id="rdPlay" class="rd-play" type="button">开台</button>
-                </div>
-            </div>
         </div>
 
         <!-- ========== 设置 ========== -->

@@ -798,6 +798,65 @@
         return node;
     }
 
+    // ================= 批量导入：上传文件或粘贴大段文字，AI 自动分类 =================
+    async function bulkImport(charId) {
+        if (!API_KEY) { uiAlert('先在设置里配置 API Key，批量分类需要模型'); return; }
+        const c = getChar(charId); if (!c) return;
+        const pick = await uiChoose('批量导入记忆', [
+            { t: '粘贴一段文字', v: 'paste' }, { t: '从文件导入（txt / md / json）', v: 'file' }]);
+        if (!pick) return;
+        let raw = '';
+        if (pick === 'file') {
+            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,.json,text/plain';
+            const f = await new Promise((res) => { inp.onchange = () => res(inp.files && inp.files[0]); inp.click(); setTimeout(() => res(null), 60000); });
+            if (!f) return;
+            if (f.size > 500 * 1024) { uiAlert('文件太大（上限 500KB）'); return; }
+            raw = await f.text();
+        } else {
+            raw = await uiPrompt('把要整理的内容粘贴进来（几千字也可以，我会自动分类）：', '');
+            if (!raw) return;
+        }
+        raw = String(raw || '').trim(); if (!raw) return;
+        const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        const toastMsg = notice ? null : null; // 进度走 uiAlert
+        // 分批：每批最多 60 行 / 6000 字，让模型分类
+        const batches = [];
+        let cur = [], size = 0;
+        for (const ln of lines) {
+            cur.push(ln); size += ln.length;
+            if (cur.length >= 60 || size >= 6000) { batches.push(cur.join('\n')); cur = []; size = 0; }
+        }
+        if (cur.length) batches.push(cur.join('\n'));
+        let added = 0, skipped = 0;
+        const SYS = '你是记忆整理助手。用户会给你一段关于某个人（第一人称"我"，TA 是用户的角色）的原始文字。请把其中值得长期记住的事实整理成结构化条目，输出 JSON 数组，每条：{"content":"一句第一人称或关于TA的事实，不超过120字","room":"living_room|bedroom|study|user_room|self_room 之一","tags":["标签1"],"importance":1到10}。房间含义：living_room=日常闲聊、bedroom=亲密情感/深层羁绊、study=TA的领域/爱好/专业、user_room=用户本人的信息习惯、self_room=TA的自我认同。只输出 JSON 数组，不要其他文字。没有值得记的内容就输出 []。';
+        for (let i = 0; i < batches.length; i++) {
+            try {
+                const r = await apiFetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + API_KEY },
+                    body: JSON.stringify({ model: API_MODEL, messages: [{ role: 'system', content: SYS }, { role: 'user', content: '这是第 ' + (i + 1) + '/' + batches.length + ' 批内容：\n' + batches[i] }], temperature: 0.3 })
+                });
+                if (!r.ok) throw await apiFail(r, '记忆分类');
+                const j = await apiJson(r);
+                const txt = j.choices[0].message.content || '';
+                let arr = null;
+                try { arr = JSON.parse(txt); } catch (e) {
+                    const m = txt.match(/\[[\s\S]*\]/); if (m) { try { arr = JSON.parse(m[0]); } catch (e2) {} }
+                }
+                if (!Array.isArray(arr)) { skipped += batches[i].split('\n').length; continue; }
+                for (const item of arr) {
+                    if (!item || !item.content) continue;
+                    const node = await remember(charId, String(item.content), {
+                        room: fixRoom(item.room), tags: Array.isArray(item.tags) ? item.tags : [],
+                        importance: +item.importance || 5, src: 'import'
+                    });
+                    if (node) added++; else skipped++;
+                }
+            } catch (e) { skipped += batches[i].split('\n').length; }
+        }
+        uiAlert('导入完成：新增 ' + added + ' 条记忆' + (skipped ? '，跳过 ' + skipped + ' 行' : ''), 2600);
+    }
+
     // ================= 挂接 =================
     const hooked = {};
     function hook(name, make) {
@@ -950,6 +1009,7 @@
             + '<button class="ghost" data-a="now">立即整理</button>'
             + '<button class="ghost" data-a="plate">重写铭牌</button>'
             + '<button class="ghost" data-a="add">手动加一条</button>'
+            + '<button class="ghost" data-a="bulk">批量导入</button>'
             + '<button class="ghost" data-a="boxes">整理事件盒</button>'
             + '<button class="ghost" data-a="vec">补向量</button>'
             + '<button class="ghost" data-a="clr">清空宫殿</button></div>'
@@ -1009,6 +1069,7 @@
             await remember(viewChar, v, { room: fixRoom(room), importance: 6, src: 'manual' });
             paintPalace(); return;
         }
+        if (a === 'bulk') { bulkImport(viewChar).then(() => paintPalace()); return; }
         if (a === 'clr') {
             if (!(await uiConfirm('清空这个角色的整个记忆宫殿？聊天记录和其他记忆不受影响。', { ok: '清空' }))) return;
             save(viewChar, (cc) => { cc.palace = { nodes: [], boxes: [], boxSeq: 0, seq: 0, upTo: (cc.chatHistory || []).length, plates: {}, ants: [], log: [] }; });
