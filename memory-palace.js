@@ -698,6 +698,84 @@
         return done;
     }
 
+    // ================= 全局归档：AI 自动总结存量记忆并归位 =================
+    // 针对 5000+ 条存量记忆：分批扫描未归档节点，校正房间/标签/重要性，合并重复，
+    // 归档动作记录在 p.sweep（断点），每轮处理一批，可手动触发也会在 tick 里自动续扫。
+    const SWEEP_BATCH = 40;
+    function sweepPrompt(c, items) {
+        const name = c.name || 'TA';
+        return '你是' + name + '的记忆宫殿归档官，只输出 JSON 数组。\n'
+            + '下面是' + name + '已有的部分记忆条目（编号 id 是条目标识）。请逐条检查并归位：\n'
+            + '1. room 校正，七选一：living_room 纯日常琐事 / bedroom 我和 TA 的亲密情感羁绊 / study 工作学习技能 / user_room 关于 TA 的个人信息习惯人际 / self_room 我自身的成长认同 / attic 未解决的矛盾困惑伤害 / windowsill 期盼目标约定。\n'
+            + '2. importance 重估（1-10）：纯寒暄 1-3，日常事实 4-5，有感受 6-7，重大转折 8-10。\n'
+            + '3. tags 修整：2-5 个具体关键词（人名/地点/爱好/事项），去掉空泛标签。\n'
+            + '4. 发现内容高度重复（同一件事换说法）的条目，保留信息最全的一条，其余的 id 放进 dedup 数组由系统删除。\n'
+            + '5. 不确定时保持原值，不要瞎改。只输出 JSON 数组，每条：{"id":"原id","room":"...","importance":1-10,"tags":["..."],"dedup":["要删的重复条目id"]}。没有要输出的就 []。\n\n'
+            + '记忆条目：\n' + items.map((n) => '#' + n.id + ' [' + n.room + '·' + (n.importance || 5) + '] ' + n.content.slice(0, 150)).join('\n');
+    }
+    let sweepBusy = {};
+    async function sweepAll(charId, force, maxBatches) {
+        if (!on() || !API_KEY || sweepBusy[charId]) return 0;
+        const first = getChar(charId); if (!first) return 0;
+        sweepBusy[charId] = 1;
+        let touched = 0;
+        try {
+            for (let bi = 0; bi < (maxBatches || 1); bi++) {
+                const c = getChar(charId); if (!c) break;
+                const p = palaceOf(c);
+                const live = p.nodes.filter((n) => !n.archived && !n.isBoxSummary);
+                const up = Math.min(p.sweep && p.sweep.upTo || 0, live.length);
+                // 游标已到尾：从头再扫一遍（记忆是动态的），没有待扫就停
+                if (up >= live.length) {
+                    if (live.length && force) { save(charId, (cc) => { const pp = palaceOf(cc); pp.sweep = { upTo: 0, ts: Date.now() }; }); continue; }
+                    break;
+                }
+                const batch = live.slice(up, up + SWEEP_BATCH);
+                if (!batch.length) break;
+                let arr = null;
+                try {
+                    const out = await chatCompletion([
+                        { role: 'system', content: '你是记忆归档助手，只输出 JSON。' },
+                        { role: 'user', content: sweepPrompt(c, batch) }
+                    ], 0.2);
+                    arr = parseJSONLoose(out);
+                } catch (e) { arr = null; }
+                if (!Array.isArray(arr)) { // 失败也推进游标，避免卡死在同一批
+                    save(charId, (cc) => { const pp = palaceOf(cc); pp.sweep = { upTo: up + batch.length, ts: Date.now() }; });
+                    continue;
+                }
+                const byId = {}; arr.forEach((x) => { if (x && x.id != null) byId[String(x.id)] = x; });
+                const kill = new Set();
+                arr.forEach((x) => { if (x && Array.isArray(x.dedup)) x.dedup.forEach((d) => { if (String(d) !== String(x.id)) kill.add(String(d)); }); });
+                let changed = 0;
+                save(charId, (cc) => {
+                    const pp = palaceOf(cc);
+                    pp.nodes.forEach((n) => {
+                        const o = byId[n.id]; if (!o) return;
+                        const nr = o.room ? fixRoom(o.room) : n.room, ni = Math.max(1, Math.min(10, parseInt(o.importance, 10) || n.importance || 5));
+                        const nt = Array.isArray(o.tags) && o.tags.length ? o.tags.slice(0, 5).map((t) => clip(t, 16)) : n.tags;
+                        if (nr !== n.room || ni !== n.importance || JSON.stringify(nt) !== JSON.stringify(n.tags)) { n.room = nr; n.importance = ni; n.tags = nt; changed++; }
+                    });
+                    if (kill.size) {
+                        pp.nodes = pp.nodes.filter((n) => { if (kill.has(n.id)) { changed++; return false; } return true; });
+                        pp.boxes.forEach((b) => { b.liveMemoryIds = b.liveMemoryIds.filter((id) => !kill.has(id)); b.archivedMemoryIds = b.archivedMemoryIds.filter((id) => !kill.has(id)); b.summaryNodeId = kill.has(b.summaryNodeId) ? null : b.summaryNodeId; });
+                    }
+                    pp.sweep = { upTo: up + batch.length, ts: Date.now() };
+                    if (changed) pushLog(pp, { what: '全局归档', batch: batch.length, fixed: changed, dedup: kill.size });
+                });
+                touched += changed;
+                // 归档改动过的节点重新向量化
+                if (embedReady()) {
+                    const cc = getChar(charId); if (!cc) break;
+                    const stale = palaceOf(cc).nodes.filter((n) => !n.archived && (!n.vec || byId[n.id])).slice(-12);
+                    for (const n of stale) { const v = await embed(n.content); if (v) save(charId, (cx) => { const px = palaceOf(cx); const tn = px.nodes.find((z) => z.id === n.id); if (tn) tn.vec = v; }); }
+                }
+            }
+        } finally { sweepBusy[charId] = 0; }
+        try { paintPalace(); } catch (e) {}
+        return touched;
+    }
+
     // ================= 消化流水线 =================
     const busy = {}, failAt = {};
     const EVERY_N = () => { try { return Math.max(8, (window.XFloor ? XFloor.every() : 4) * 4); } catch (e) { return 16; } };
@@ -916,6 +994,10 @@
                 try { await updatePlates(id, false); } catch (e) {}
                 if (!didDigest) try { await compressBoxes(id, false, 1); } catch (e) {}
             }
+            // 全局归档：每小时自动推进一批存量记忆的总结归位
+            if (Date.now() - ((palaceOf(c).sweep && palaceOf(c).sweep.ts) || 0) > 60 * 60000) {
+                try { await sweepAll(id, false, 2); } catch (e) {}
+            }
         } catch (e) {} finally { busy.__t = 0; }
     }
     function boot() {
@@ -1012,6 +1094,7 @@
             + '<button class="ghost" data-a="bulk">批量导入</button>'
             + '<button class="ghost" data-a="boxes">整理事件盒</button>'
             + '<button class="ghost" data-a="vec">补向量</button>'
+            + '<button class="ghost" data-a="sweep">全局归档</button>'
             + '<button class="ghost" data-a="clr">清空宫殿</button></div>'
             + '<p class="hint-line">全自动：聊几轮就会自己消化、自己晋升、自己更新铭牌。铭牌会一直带在提示词里，所以 TA 不会忘掉你是谁。</p>';
         box.innerHTML = h;
@@ -1069,6 +1152,13 @@
             await remember(viewChar, v, { room: fixRoom(room), importance: 6, src: 'manual' });
             paintPalace(); return;
         }
+        if (a === 'sweep') {
+            if (!API_KEY) { uiAlert('先配置聊天模型，全局归档需要它来总结归位'); return; }
+            t.disabled = true; t.textContent = '归档中…';
+            const n = await sweepAll(viewChar, true, 5);
+            uiAlert(n ? '归档完成：校正/合并了 ' + n + ' 条，再点几次可继续扫完全部' : '这一轮没有需要调整的记忆', 2400);
+            paintPalace(); return;
+        }
         if (a === 'bulk') { bulkImport(viewChar).then(() => paintPalace()); return; }
         if (a === 'clr') {
             if (!(await uiConfirm('清空这个角色的整个记忆宫殿？聊天记录和其他记忆不受影响。', { ok: '清空' }))) return;
@@ -1111,6 +1201,6 @@
         digest: digest, remember: remember, recall: recall, palaceBlock: palaceBlock,
         palaceCfg: palaceCfg, embed: embed, cosine: cosine, cacheQuery: cacheQuery,
         updatePlates: updatePlates, consolidate: consolidate, palaceOf: palaceOf,
-        compressBoxes: compressBoxes, migrateLegacy: migrateLegacy
+        compressBoxes: compressBoxes, migrateLegacy: migrateLegacy, sweepAll: sweepAll
     };
 })();

@@ -200,7 +200,7 @@
 /* 预览层 */
 .mk-viewer {
     position: absolute; inset: 0; z-index: 20; background: var(--bg-color);
-    display: flex; flex-direction: column; padding-top: 48px;
+    display: flex; flex-direction: column;
     animation: appIn .18s ease-out;
     --mk-accent: var(--theme-color);
 }
