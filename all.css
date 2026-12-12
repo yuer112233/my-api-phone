@@ -7611,6 +7611,7 @@ html[data-theme~="dark"] .fxd-tx span, html[data-theme~="monodark"] .fxd-tx span
 .mk-vbar span { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-vsp { flex: 0 0 46px !important; }
 #mkVFrame { flex: 1; width: 100%; border: none; background: #fff; display: block; }
+#mkVChar { flex: 0 0 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px !important; }
 
 /* ==== radio.css ==== */
 /* radio.css —— 深夜电台：暖黄、旧收音机、慢 */

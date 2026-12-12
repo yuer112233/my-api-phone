@@ -28,6 +28,15 @@
         '· Kin.beep(频率, 时长, 波形)：发声。Kin.sfx("click"|"pop"|"coin"|"win"|"lose")：内置音效。',
         '好的作品应当真的用上一两样：点按有 Kin.haptic + Kin.sfx，得分/Save 用 Kin.store，赢了 Kin.confetti。',
         '',
+        '【和角色一起玩（可选，但很加分）】',
+        '· Kin.char() → {id,name} 或 null：当前邀请的角色。打开时先 await 一次，有角色就做一个"和 TA 一起玩"的版本。',
+        '· Kin.invite() → 让用户挑一个角色，返回同上。',
+        '· Kin.ask("想问你的一句话") → 角色真的按人设回你一句（会等 1-5 秒，要给"TA 正在想…"的过场，别卡住界面）。',
+        '· Kin.played({title:"游戏名", detail:"这局发生了什么"}) → 结束时调用一次，TA 会记住你们一起玩过什么。',
+        '· Kin.remember("想让它记住的一句话") → 记一条具体的事。',
+        '角色相关的调用都可能失败（没邀请 / 没配 API），必须 try 或判空，失败就退回单人玩法，绝对不能让页面卡住或报错。',
+        '有角色的玩法举例：开局 TA 说一句欢迎词；答题时 TA 出题；输了 TA 安慰你；结算页显示 TA 的评价 + 调一次 Kin.played。',
+        '',
         '【美术要求：不要模板感】',
         '开局先在心里选一个明确的「视觉方向」，并让它统一贯彻（配色、字体气质、圆角、阴影、动效节奏）：',
         '奶油马卡龙、莫兰迪灰粉、胶片深夜、像素 8bit、昭和复古、玻璃拟态、手账贴纸、赛博霓虹、纸质书页、暗黑童话。',
@@ -105,9 +114,10 @@
     var KIN_JS = [
         '(function(){',
         'var ID="__MKID__",rid=0,waits={},handlers={};',
-        'function send(cmd,arg){return new Promise(function(res){var r=++rid;waits[r]=res;',
+        'function sendT(cmd,arg,ms){return new Promise(function(res){var r=++rid;waits[r]=res;',
         'try{parent.postMessage({kin:1,rid:r,id:ID,cmd:cmd,arg:arg},"*")}catch(e){delete waits[r];res(null);return}',
-        'setTimeout(function(){if(waits[r]){delete waits[r];res(null)}},5000)})}',
+        'setTimeout(function(){if(waits[r]){delete waits[r];res(null)}},ms||5000)})}',
+        'function send(cmd,arg){return sendT(cmd,arg,5000)}',
         'window.addEventListener("message",function(e){var d=e.data;if(!d||d.kin!==2)return;',
         'if(d.rid!=null){var f=waits[d.rid];if(f){delete waits[d.rid];f(d.data)}return}',
         'if(d.evt){(handlers[d.evt]||[]).forEach(function(fn){try{fn(d.data)}catch(x){}})}});',
@@ -134,6 +144,11 @@
         'confetti:function(n){return send("sconf",n||24)},',
         'accent:function(c){return send("saccent",String(c||""))},',
         'env:function(){return send("senv")},',
+        'char:function(){return sendT("kchar",null,8000)},',
+        'invite:function(){return sendT("kinvite",null,120000)},',
+        'ask:function(t,temp){return sendT("kask",{t:String(t==null?"":t),temp:temp},60000)},',
+        'remember:function(t,o){o=o||{};return sendT("kremember",{t:String(t==null?"":t),room:o.room||"bedroom",importance:o.importance||6},20000)},',
+        'played:function(o){return sendT("kplayed",o||{},20000)},',
         'on:function(evt,fn){(handlers[evt]=handlers[evt]||[]).push(fn)},',
         'beep:note,',
         'sfx:function(n){var s=SFX[n];if(!s)return;',
@@ -170,10 +185,12 @@
         var v = $('mkViewer');
         if (!v) {
             v = document.createElement('div'); v.id = 'mkViewer'; v.className = 'mk-viewer hidden';
-            v.innerHTML = '<div class="mk-vbar"><button type="button" id="mkVBack">‹ 返回</button><span id="mkVTitle"></span><b class="mk-vsp"></b></div>'
+            v.innerHTML = '<div class="mk-vbar"><button type="button" id="mkVBack">‹ 返回</button><span id="mkVTitle"></span><b class="mk-vsp"></b>'
+                + '<button type="button" id="mkVChar" style="max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">邀请角色</button></div>'
                 + '<iframe id="mkVFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>';
             (document.querySelector('.phone') || document.body).appendChild(v);
             $('mkVBack').onclick = function () { viewerBack(); };
+            $('mkVChar').onclick = function () { pickChar().then(function () { updateVBar(); }); };
         }
         var d = $('desktop');
         vFrom = (d && d.classList.contains('hidden')) ? 'agent' : 'desk';
@@ -184,6 +201,7 @@
         if (ac) v.style.setProperty('--mk-accent', ac); else v.style.removeProperty('--mk-accent');
         $('mkVFrame').srcdoc = prep(html, vAppId);
         v.classList.remove('hidden');
+        updateVBar();
         backArmed = true;
         try { history.pushState({ mkView: 1 }, ''); } catch (e) { backArmed = false; }
         } catch (e) { uiAlert('预览出错：' + (e && e.message || e)); }
@@ -254,11 +272,87 @@
         setTimeout(function () { try { box.remove(); } catch (e) { } }, 2300);
     }
     function kinReply(win, rid, data) { try { win.postMessage({ kin: 2, rid: rid, data: data }, '*'); } catch (e) { } }
+
+    // ---------- 角色连接：邀请 TA 一起玩 ----------
+    function invitedId() { try { return String(store.getItem('mkInvite') || ''); } catch (e) { return ''; } }
+    function invitedChar() {
+        var id = invitedId(); if (!id) { try { id = getActiveCharId() || ''; } catch (e) { id = ''; } }
+        if (!id) return null;
+        var c = null; try { c = getChar(id); } catch (e) { }
+        return c || null;
+    }
+    function charInfo() {
+        var c = invitedChar(); if (!c) return null;
+        return { id: c.id, name: c.name || 'TA', invited: !!invitedId() };
+    }
+    function updateVBar() {
+        var b = $('mkVChar'); if (!b) return;
+        var c = invitedChar();
+        b.textContent = c ? ('👤 ' + (c.name || 'TA')) : '邀请角色';
+    }
+    function pickChar() {
+        return new Promise(function (res) {
+            var cs = []; try { cs = getChars(); } catch (e) { }
+            if (!cs.length) { uiAlert('还没有角色，先去建一个角色'); res(null); return; }
+            var done = false;
+            stageOpen('邀请谁一起玩', function (b) {
+                b.innerHTML = '<div class="stg-sub">选一个角色。之后小应用能问 TA 想法，TA 也会记住你们一起做了什么</div>'
+                    + '<div class="cell-group">' + cs.map(function (c, i) {
+                        return '<div class="cell-item" style="cursor:pointer" data-ci="' + i + '"><span>' + esc(c.name || '角色') + '</span><span class="cell-arrow">›</span></div>';
+                    }).join('') + '</div>';
+                b.querySelectorAll('[data-ci]').forEach(function (el) {
+                    el.onclick = function () {
+                        var c = cs[+el.dataset.ci]; if (!c) return;
+                        done = true;
+                        try { store.setItem('mkInvite', c.id); } catch (e) { }
+                        stageClose(); res(c);
+                    };
+                });
+            }, function () { if (!done) res(null); });
+        });
+    }
+    function appAsk(arg) {
+        var c = invitedChar(); if (!c) return Promise.resolve('');
+        var text = String((arg && arg.t) || '').slice(0, 2000);
+        if (!text) return Promise.resolve('');
+        var temp = (arg && typeof arg.temp === 'number') ? arg.temp : 1.0;
+        return callPersona(c.id, text, temp).then(function (t) { return String(t || ''); }).catch(function () { return ''; });
+    }
+    function appRemember(arg) {
+        var c = invitedChar(); if (!c) return Promise.resolve(false);
+        var text = String((arg && arg.t) || '').slice(0, 400);
+        var MP = window.MemPalace;
+        if (!text || !MP || !MP.remember) return Promise.resolve(false);
+        return MP.remember(c.id, text, {
+            room: (arg && arg.room) || 'bedroom',
+            importance: (arg && +arg.importance) || 6,
+            tags: ['一起玩'], mood: 'happy', src: 'game'
+        }).then(function (n) { return !!n; });
+    }
+    function appPlayed(arg) {
+        var c = invitedChar(); if (!c) return Promise.resolve(false);
+        var title = String((arg && arg.title) || '').slice(0, 40) || '一个小应用';
+        var detail = String((arg && arg.detail) || '').slice(0, 200);
+        var text = '今天我和 TA 一起玩了「' + title + '」' + (detail ? '：' + detail : '') + '。';
+        var MP = window.MemPalace;
+        if (!MP || !MP.remember) return Promise.resolve(false);
+        return MP.remember(c.id, text, {
+            room: (arg && arg.room) || 'bedroom',
+            importance: (arg && +arg.importance) || 7,
+            tags: ['一起玩', title], mood: 'happy', src: 'game'
+        }).then(function (n) { return !!n; });
+    }
     window.addEventListener('message', function (e) {
         var d = e.data; if (!d || d.kin !== 1) return;
         var f = $('mkVFrame'); if (!f || e.source !== f.contentWindow) return;
         var id = String(d.id || 'preview'), rid = d.rid, cmd = d.cmd, a = d.arg, win = e.source;
         var o = kinObj(id), out = null;
+        // 需要等 LLM / 选角色 / 写记忆的指令：自己回复后 return
+        if (cmd === 'kchar') { kinReply(win, rid, charInfo()); return; }
+        if (cmd === 'kinvite') { pickChar().then(function () { updateVBar(); kinReply(win, rid, charInfo()); }); return; }
+        if (cmd === 'kask') { appAsk(a).then(function (t) { kinReply(win, rid, t); }); return; }
+        if (cmd === 'kremember') { appRemember(a).then(function (ok) { kinReply(win, rid, ok); }); return; }
+        if (cmd === 'kplayed') { appPlayed(a).then(function (ok) { kinReply(win, rid, ok); }); return; }
         if (cmd === 'sget') out = Object.prototype.hasOwnProperty.call(o, String(a)) ? String(o[String(a)]) : null;
         else if (cmd === 'sset') { o[String(a.k)] = String(a.v); out = kinFlush(id); }
         else if (cmd === 'sdel') { delete o[String(a)]; kinFlush(id); out = true; }

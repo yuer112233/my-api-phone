@@ -1,47 +1,79 @@
-/* memory-palace.js —— 记忆宫殿（向量化长期记忆）
+/* memory-palace.js —— 记忆宫殿 v2（向量长期记忆 · 全自动）
  *
- * 移植自 SullyOS 记忆宫殿的核心思维框架，目的：让角色「不失忆」。
- * 不搬图片/UI，只搬逻辑：
- *   ① 七个房间（仿脑区）：客厅 / 卧室 / 书房 / 用户房 / 自我房 / 阁楼 / 窗台
- *   ② 聊天缓冲 → LLM 提取成结构化记忆（分房间 + 重要性 + 情绪 + 标签）
- *   ③ 向量化存储（Embedding API，可在设置里配）+ 余弦相似度检索
- *   ④ 按房间权重 × 时近性 × 重要性打分，取最相关的若干条注入 System Prompt
- *   ⑤ 没配置向量模型时自动降级为相邻字相似度，照样能用
+ * 对照 SullyOS / CleyOS 原版补齐"省心 + 不失忆"的四个核心机制：
+ *   ① 房间铭牌 RoomPlate：每个房间沉淀出常驻认知（≤50字/条），永远带在提示词里，
+ *      这是"角色不失忆"最关键的一层——不用检索也不会忘掉你是谁、我们是什么关系。
+ *   ② 巩固 Consolidation：艾宾浩斯衰减 + 重要性下限；客厅里重要的自动晋升卧室，
+ *      客厅满了把最不重要的沉进阁楼（不删除）。
+ *   ③ 混合检索 HybridSearch：向量 85% + BM25 15%，再乘房间权重 / 时近性 / 重要性 / 熟悉度。
+ *   ④ 约定追踪 Anticipation：答应过的事记在窗台，到期会提醒；7 天后变人生锚点。
  *
- * 数据存在每个角色的 c.palace = { nodes:[], seq, upTo } 里，不影响原有记忆账本。
- * 出错只影响本模块。总开关：store 里的 palaceOn（设置里可关）。 */
+ * 全自动：聊几轮就自己消化，不用用户点任何按钮。
+ * 数据存在每个角色的 c.palace 里，不影响原有记忆账本。
+ * 总开关：store 里的 palaceOn（设置里可关）。 */
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
     const esc = (s) => escapeHtml(String(s == null ? '' : s));
     const sget = (k, d) => { try { const v = store.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
-    const sset = (k, v) => { try { store.setItem(k, v); } catch (e) {} };
     const on = () => sget('palaceOn', '1') !== '0';
-    const DAY = 864e5, p2 = (n) => String(n).padStart(2, '0');
+    const DAY = 864e5, HOUR = 36e5;
+    const p2 = (n) => String(n).padStart(2, '0');
     const clip = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n);
 
     // ================= 七个房间 =================
     const ROOMS = ['living_room', 'bedroom', 'study', 'user_room', 'self_room', 'attic', 'windowsill'];
     const ROOM_CFG = {
-        living_room: { label: '客厅', desc: '日常闲聊、近期互动', cap: 200, decay: 0.9972, sim: 0.50, rec: 0.30, imp: 0.20 },
-        bedroom:     { label: '卧室', desc: '亲密情感、深层羁绊', cap: null, decay: 0.9995, sim: 0.60, rec: 0.10, imp: 0.30 },
-        study:       { label: '书房', desc: '工作学习、技能成长', cap: null, decay: 0.9995, sim: 0.55, rec: 0.15, imp: 0.30 },
-        user_room:   { label: '用户房', desc: '用户个人信息、习惯', cap: null, decay: 0.9995, sim: 0.55, rec: 0.15, imp: 0.30 },
-        self_room:   { label: '自我房', desc: '角色自我认同、演变', cap: null, decay: null,   sim: 0.55, rec: 0.15, imp: 0.30 },
-        attic:       { label: '阁楼', desc: '未消化的困惑、潜意识', cap: null, decay: null,   sim: 0.70, rec: 0.00, imp: 0.30 },
-        windowsill:  { label: '窗台', desc: '期盼、目标、憧憬',     cap: null, decay: null,   sim: 0.55, rec: 0.15, imp: 0.30 }
+        living_room: { label: '客厅', desc: '日常闲聊、近期互动', cap: 200,  decay: 0.9972, w: [0.50, 0.30, 0.20], floor: 0.80 },
+        bedroom:     { label: '卧室', desc: '亲密情感、深层羁绊', cap: null, decay: 0.9995, w: [0.60, 0.10, 0.30], floor: 0.90 },
+        study:       { label: '书房', desc: '工作学习、技能成长', cap: null, decay: 0.9995, w: [0.55, 0.15, 0.30], floor: 0.90 },
+        user_room:   { label: '用户房', desc: '用户个人信息、习惯', cap: null, decay: 0.9995, w: [0.55, 0.15, 0.30], floor: 0.90 },
+        self_room:   { label: '自我房', desc: '角色自我认同、演变', cap: null, decay: null,   w: [0.55, 0.15, 0.30], floor: 1.00 },
+        attic:       { label: '阁楼', desc: '未消化的困惑、潜意识', cap: null, decay: null, w: [0.70, 0.00, 0.30], floor: 1.00 },
+        windowsill:  { label: '窗台', desc: '期盼、目标、憧憬', cap: null, decay: null,     w: [0.55, 0.15, 0.30], floor: 1.00 }
     };
     const MOODS = ['happy', 'sad', 'angry', 'anxious', 'tender', 'excited', 'peaceful', 'confused', 'hurt', 'grateful', 'nostalgic', 'neutral'];
+    const fixRoom = (r) => (ROOM_CFG[r] ? r : 'living_room');
 
-    function fixRoom(r) { return ROOM_CFG[r] ? r : 'living_room'; }
+    // ================= 房间铭牌配置（对照原版 roomPlateCore） =================
+    const PLATE_ROOMS = ['user_room', 'self_room', 'bedroom', 'study'];
+    const PLATE_CAP = { user_room: 12, self_room: 10, bedroom: 10, study: 8 };
+    const PLATE_TITLE = { user_room: 'TA的事', self_room: '我是谁', bedroom: '我们之间', study: '我的领域' };
+    const PLATE_PREFIX = { user_room: 'U', self_room: 'R', bedroom: 'B', study: 'S' };
+    const PLATE_TARGET = 50, PLATE_HARD = 90;
+    // 卧室兜底：拦"给关系下定义"的条目（窄匹配，宁可漏过不可误杀）
+    const BEDROOM_LABEL_RE = /我们(?:现在|如今|已经)?(?:是|算是|成了|成为|变成)[^，。；！？]{0,8}(?:恋人|情侣|男女朋友|男朋友|女朋友|夫妻|朋友|兄妹|姐弟|家人|知己|暧昧)/;
 
-    // ================= 文本相似度（降级用） =================
+    // ================= 文本相似度 =================
     const norm = (s) => String(s || '').toLowerCase().replace(/[\s\u3000，。！？、；：,.!?;:~…·"'“”‘’（）()\[\]【】「」《》\-—_*]+/g, '');
-    function grams(s) { const t = norm(s), g = new Set(); for (let i = 0; i < t.length - 1; i++) g.add(t.slice(i, i + 2)); if (t.length === 1) g.add(t); return g; }
-    function inter(a, b) { let n = 0; const s = a.size < b.size ? a : b, l = s === a ? b : a; s.forEach((x) => { if (l.has(x)) n++; }); return n; }
-    const jac = (a, b) => { const n = inter(a, b); return n / Math.max(1, a.size + b.size - n); };
+    function grams(s) { const t = norm(s), g = []; for (let i = 0; i < t.length - 1; i++) g.push(t.slice(i, i + 2)); if (t.length === 1) g.push(t); return g; }
+    function jac(a, b) { const A = new Set(a), B = new Set(b); let n = 0; A.forEach((x) => { if (B.has(x)) n++; }); return n / Math.max(1, A.size + B.size - n); }
 
-    // ================= 余弦相似度 =================
+    // BM25（中文按相邻二字切）
+    function bm25(nodes, query) {
+        const q = Array.from(new Set(grams(query)));
+        const out = {};
+        if (!q.length || !nodes.length) return out;
+        const docs = nodes.map((n) => grams(n.content + ' ' + (n.tags || []).join(' ')));
+        const N = docs.length;
+        const avgdl = docs.reduce((s, d) => s + d.length, 0) / N || 1;
+        const df = {};
+        docs.forEach((d) => { Array.from(new Set(d)).forEach((t) => { df[t] = (df[t] || 0) + 1; }); });
+        const k1 = 1.2, b = 0.75;
+        nodes.forEach((n, i) => {
+            const d = docs[i], tf = {};
+            d.forEach((t) => { tf[t] = (tf[t] || 0) + 1; });
+            let s = 0;
+            q.forEach((t) => {
+                const f = tf[t]; if (!f) return;
+                const idf = Math.log(1 + (N - (df[t] || 0) + 0.5) / ((df[t] || 0) + 0.5));
+                s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * (d.length / avgdl)));
+            });
+            out[n.id] = s;
+        });
+        return out;
+    }
+
     function cosine(a, b) {
         if (!a || !b || a.length !== b.length) return 0;
         let dot = 0, na = 0, nb = 0;
@@ -55,7 +87,6 @@
         const g = (k) => String(store.getItem(k) || '').trim();
         let base = g('embedUrl');
         if (!base) base = API_URL;
-        // 把聊天地址转成 embeddings 地址
         try {
             const u = new URL(base);
             let p = u.pathname.replace(/\/+$/, '');
@@ -71,7 +102,7 @@
             topK: parseInt(sget('palaceTopK', '12'), 10) || 12
         };
     }
-    function embedReady() { const c = palaceCfg(); return !!(c.key && c.model && c.url); }
+    const embedReady = () => { const c = palaceCfg(); return !!(c.key && c.model && c.url); };
 
     async function embed(text) {
         const c = palaceCfg();
@@ -80,7 +111,7 @@
             const r = await apiFetch(c.url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key },
-                body: JSON.stringify({ model: c.model, input: text, encoding_format: 'float' })
+                body: JSON.stringify({ model: c.model, input: String(text || '').slice(0, 2000), encoding_format: 'float' })
             });
             if (!r.ok) return null;
             const j = await r.json();
@@ -89,51 +120,261 @@
         } catch (e) { return null; }
     }
 
-    // ================= 记忆节点存取 =================
+    // ================= 存储 =================
     function palaceOf(c) {
-        if (!c.palace) c.palace = { nodes: [], seq: 0, upTo: 0 };
-        if (!c.palace.nodes) c.palace.nodes = [];
-        if (!c.palace.seq) c.palace.seq = 0;
-        if (c.palace.upTo == null) c.palace.upTo = 0;
-        return c.palace;
+        if (!c.palace) c.palace = {};
+        const p = c.palace;
+        if (!p.nodes) p.nodes = [];
+        if (!p.seq) p.seq = 0;
+        if (p.upTo == null) p.upTo = 0;
+        if (!p.plates) p.plates = {};
+        if (!p.ants) p.ants = [];
+        if (!p.log) p.log = [];
+        return p;
     }
-    function nodesOf(c) { return palaceOf(c).nodes; }
-    async function save(charId, fn) {
+    function save(charId, fn) {
         const cs = getChars(), cc = cs.find((x) => x.id === charId);
-        if (!cc) return; fn(cc); saveChars(cs);
+        if (!cc) return null; const r = fn(cc); saveChars(cs); return r;
+    }
+    function plateOf(p, room) {
+        if (!p.plates[room]) p.plates[room] = { entries: [], version: 0, updatedAt: 0, sig: 0 };
+        const pl = p.plates[room];
+        if (!pl.entries) pl.entries = [];
+        return pl;
+    }
+    function pushLog(p, o) { p.log.unshift(Object.assign({ ts: Date.now() }, o)); p.log = p.log.slice(0, 6); }
+
+    // ================= 有效重要性（艾宾浩斯 + 下限） =================
+    function effImp(n, now) {
+        const r = ROOM_CFG[fixRoom(n.room)];
+        const imp = n.importance || 1;
+        if (r.decay == null) return imp;
+        const h = Math.max(0, (now - (n.ts || now)) / HOUR);
+        if (h <= 0) return imp;
+        return Math.max(imp * Math.pow(r.decay, h), imp * r.floor);
     }
 
-    // ================= 检索 =================
-    // 查询向量缓存：聊天前由 cacheQuery() 预先 embed 用户消息，contextTail 同步读取，避免把 contextTail 改成 async
-    const MP = { q: '', cid: null, qvec: null };
+    // ================= 巩固：晋升 / 淘汰 =================
+    function shouldPromote(n, now) {
+        if (n.room !== 'living_room') return false;
+        if ((n.importance || 0) >= 8) return true;
+        if ((n.importance || 0) >= 6 && (now - (n.ts || now)) / HOUR >= 24) return true;
+        return (n.accessCount || 0) >= 3;
+    }
+    function consolidate(p) {
+        const now = Date.now();
+        let promoted = 0, evicted = 0;
+        p.nodes.forEach((n) => { if (shouldPromote(n, now)) { n.room = 'bedroom'; n.promotedAt = now; promoted++; } });
+        const lr = p.nodes.filter((n) => n.room === 'living_room');
+        if (ROOM_CFG.living_room.cap && lr.length > ROOM_CFG.living_room.cap) {
+            lr.sort((a, b) => effImp(a, now) - effImp(b, now));
+            const drop = lr.slice(0, lr.length - ROOM_CFG.living_room.cap);
+            drop.forEach((n) => { n.room = 'attic'; n.evictedAt = now; evicted++; });
+        }
+        return { promoted, evicted };
+    }
+
+    // ================= 约定 / 期盼 =================
+    function processAnts(p) {
+        const now = Date.now();
+        let anchored = 0;
+        p.ants.forEach((a) => {
+            if (a.status === 'active' && !a.dueAt && now - a.createdAt >= 7 * DAY) { a.status = 'anchor'; a.anchoredAt = now; anchored++; }
+        });
+        return anchored;
+    }
+    function addAnt(p, text, dueAt) {
+        const t = clip(text, 120); if (!t) return;
+        if (p.ants.some((a) => a.status === 'active' && jac(grams(a.text), grams(t)) >= 0.6)) return;
+        p.ants.push({ id: 'a' + (p.seq = (p.seq || 0) + 1), text: t, status: 'active', createdAt: Date.now(), dueAt: dueAt || 0, anchoredAt: 0, resolvedAt: 0 });
+        p.ants = p.ants.slice(-40);
+    }
+
+    // ================= 记忆节点读写 =================
+    function addNode(p, o) {
+        p.seq = (p.seq || 0) + 1;
+        const node = {
+            id: 'p' + p.seq,
+            content: clip(o.content, 420),
+            room: fixRoom(o.room),
+            tags: Array.isArray(o.tags) ? o.tags.slice(0, 5).map((x) => clip(x, 12)).filter(Boolean) : [],
+            importance: Math.max(1, Math.min(10, parseInt(o.importance, 10) || 5)),
+            mood: MOODS.indexOf(o.mood) >= 0 ? o.mood : 'neutral',
+            vec: null,
+            ts: o.ts || Date.now(),
+            accessCount: 0, lastAccess: 0,
+            sc: o.sc || 'both',
+            src: o.src || 'chat'
+        };
+        if (o.pinDays > 0) node.pinnedUntil = Date.now() + Math.min(60, o.pinDays) * DAY;
+        if (o.dueAt) node.dueAt = o.dueAt;
+        p.nodes.push(node);
+        return node;
+    }
+    function isDup(p, content) {
+        const g = grams(content);
+        return p.nodes.some((x) => jac(grams(x.content), g) >= 0.62);
+    }
+
+    // ================= 铭牌：提示词 / 合并 / 更新 =================
+    function platePrompt(c, p, material) {
+        const name = c.name || 'TA';
+        let s = '你是' + name + '的「房间铭牌」整理官。铭牌是' + name + '脑子里长期沉淀下来的认知，会一直带在意识里。只输出 JSON 数组。\n\n';
+        s += '【现有铭牌】标签 = 前缀+序号；要延续/修改某条时，把它的标签原样写进 basedOn。\n';
+        PLATE_ROOMS.forEach((room) => {
+            const pl = plateOf(p, room);
+            s += '【' + PLATE_TITLE[room] + '】\n';
+            if (!pl.entries.length) s += '（空）\n';
+            else pl.entries.forEach((e, i) => { s += PLATE_PREFIX[room] + i + '：' + e.text + (e.tag ? '（' + e.tag + '）' : '') + '\n'; });
+        });
+        s += '\n【新材料】最近的记忆（按房间分）\n';
+        PLATE_ROOMS.forEach((room) => {
+            const lines = material[room] || [];
+            if (!lines.length) return;
+            s += '[' + PLATE_TITLE[room] + ']\n' + lines.map((x) => '- ' + x).join('\n') + '\n';
+        });
+        s += '\n【整理规则】\n'
+            + '1. 铭牌写的是"长期稳定的认知"，不是一次性事件。比如「TA 在杭州做设计，常加班到很晚」可以，'
+            + '「昨天 TA 吃了火锅」不行。\n'
+            + '2. 每条 ≤' + PLATE_TARGET + ' 字，尽量一句话说完。同类的合并成一条，过时或矛盾的删掉。\n'
+            + '3. 条数上限：\n'
+            + PLATE_ROOMS.map((r) => '   - ' + PLATE_TITLE[r] + '（' + r + '）最多 ' + PLATE_CAP[r] + ' 条').join('\n') + '\n'
+            + '4. 每条给一个 2-4 字的 tag（家庭/居住/重要他人/工作/雷区/习惯/性格/健康/目标…）。\n'
+            + '5. 「我们之间」只写关系的质地和具体的相处方式（TA 会在我加班时留一盏灯），'
+            + '绝对不许给关系下定义（不能说"我们是恋人/情侣/朋友/家人"）——关系是感受出来的，不是命名的。\n'
+            + '6. 输出必须是**每个房间整理后的完整列表**，不是增量。没变化的条目原样输出并写上 basedOn。\n\n'
+            + '只输出 JSON 数组，每条形如：{"room":"user_room","text":"...","basedOn":"U0","tag":"工作"}。'
+            + 'basedOn 只在延续旧条目时写；全新条目不要写。';
+        return s;
+    }
+
+    function mergePlate(room, existing, items, now) {
+        const prefix = PLATE_PREFIX[room];
+        const byLabel = {};
+        existing.forEach((e, i) => { byLabel[prefix + i] = e; });
+        const used = {}, out = [];
+        (items || []).forEach((it) => {
+            let text = String(it && it.text || '').replace(/\s+/g, ' ').trim();
+            if (!text) return;
+            if (text.length > PLATE_HARD) text = text.slice(0, PLATE_HARD);
+            if (room === 'bedroom' && BEDROOM_LABEL_RE.test(text)) return;
+            const tag = String(it.tag || '').replace(/\s+/g, '').slice(0, 6) || '';
+            const base = it.basedOn ? byLabel[String(it.basedOn).trim().toUpperCase()] : null;
+            if (base && !used[base.id]) {
+                used[base.id] = 1;
+                out.push({ id: base.id, text: text, tag: tag || base.tag || '', firstLearnedAt: base.firstLearnedAt, updatedAt: base.text !== text ? now : base.updatedAt, sourceCount: (base.sourceCount || 1) + 1 });
+            } else {
+                const same = existing.find((e) => e.text === text && !used[e.id]);
+                if (same) { used[same.id] = 1; out.push({ id: same.id, text: text, tag: tag || same.tag || '', firstLearnedAt: same.firstLearnedAt, updatedAt: same.updatedAt, sourceCount: (same.sourceCount || 1) + 1 }); }
+                else out.push({ id: 'pe_' + now + '_' + Math.random().toString(36).slice(2, 7), text: text, tag: tag, firstLearnedAt: now, updatedAt: now, sourceCount: 1 });
+            }
+        });
+        return out.slice(0, PLATE_CAP[room]);
+    }
+
+    async function updatePlates(charId, force) {
+        const c = getChar(charId); if (!c) return 0;
+        const p = palaceOf(c), now = Date.now();
+        const material = {}, work = [];
+        PLATE_ROOMS.forEach((room) => {
+            const pl = plateOf(p, room);
+            const all = p.nodes.filter((n) => n.room === room);
+            const fresh = all.filter((n) => (n.ts || 0) > (pl.updatedAt || 0)).sort((a, b) => (b.importance || 0) - (a.importance || 0)).slice(0, 30);
+            material[room] = fresh.map((n) => clip(n.content, 70));
+            if (force || fresh.length >= 2 || (all.length >= 3 && !pl.entries.length)) work.push(room);
+        });
+        if (!work.length) return 0;
+        let items = null;
+        try {
+            const out = await chatCompletion([
+                { role: 'system', content: '你是记忆铭牌整理助手，只输出 JSON 数组。' },
+                { role: 'user', content: platePrompt(c, p, material) }
+            ], 0.3);
+            const arr = parseJSONLoose(out);
+            if (Array.isArray(arr)) items = arr;
+        } catch (e) {}
+
+        save(charId, (cc) => {
+            const pp = palaceOf(cc);
+            work.forEach((room) => {
+                const pl = plateOf(pp, room);
+                let list = null;
+                if (items) {
+                    const mine = items.filter((x) => x && (x.room === room || x.room === PLATE_TITLE[room]));
+                    if (mine.length) list = mergePlate(room, pl.entries, mine, now);
+                }
+                if (!list) {
+                    // 兜底：LLM 没给出这个房间，就机械并入新条目，避免候选静默蒸发
+                    const all = pp.nodes.filter((n) => n.room === room && (n.ts || 0) > (pl.updatedAt || 0))
+                        .sort((a, b) => (b.importance || 0) - (a.importance || 0)).slice(0, 3);
+                    const cand = all.map((n) => ({ text: clip(n.content, PLATE_TARGET), tag: (n.tags || [])[0] || '' }));
+                    list = mergePlate(room, pl.entries, cand, now);
+                }
+                pl.entries = list;
+                pl.version = (pl.version || 0) + 1;
+                pl.updatedAt = now;
+            });
+            pushLog(pp, { what: '铭牌', rooms: work.slice() });
+        });
+        return work.length;
+    }
+
+    // ================= 检索（混合） =================
+    const MP = { q: '', qvec: null };
     async function cacheQuery(text) {
         MP.qvec = null;
         const t = String(text || '').slice(0, 2000); if (!t) return;
         if (embedReady()) { try { MP.qvec = await embed(t); } catch (e) { MP.qvec = null; } }
     }
+    function familiarity(n) {
+        const x = Math.max(0, (n.accessCount || 0) - 1);
+        return x === 0 ? 0 : Math.min(1, Math.pow(x, 0.3) / 4);
+    }
     function recall(c, query, scene) {
-        const L = nodesOf(c); if (!L.length) return [];
+        const p = palaceOf(c), L = p.nodes;
+        if (!L.length) return [];
         const cfg = palaceCfg(), now = Date.now(), qvec = MP.qvec;
-        const qg = grams(query);
         const ind = c.memSync === false && scene, sc = scene === 'offline' ? 'off' : 'on';
         const vis = (x) => !ind || !x.sc || x.sc === 'both' || x.sc === sc;
-        const scored = L.filter(vis).map((n) => {
+        const list = L.filter(vis);
+        const bm = bm25(list, query);
+        let bmMax = 0; Object.keys(bm).forEach((k) => { if (bm[k] > bmMax) bmMax = bm[k]; });
+        const qTags = new Set((query.match(/[\u4e00-\u9fa5A-Za-z0-9]{2,8}/g) || []).map((x) => x.toLowerCase()));
+
+        const scored = list.map((n) => {
             const r = ROOM_CFG[fixRoom(n.room)];
-            let sim;
-            if (n.vec && qvec) sim = cosine(n.vec, qvec);
-            else sim = jac(grams(n.content), qg);
-            if (sim < cfg.threshold && !n.pin && (n.vec && qvec)) return null;
-            const ageH = Math.max(0, (now - (n.ts || now)) / 36e5);
-            const recency = r.decay == null ? 1 : Math.pow(r.decay, ageH);
-            const imp = (n.importance || 1) / 10;
+            let vsim = 0;
+            if (n.vec && qvec) vsim = cosine(n.vec, qvec);
+            const b = bmMax > 0 ? (bm[n.id] || 0) / bmMax : 0;
+            let hybrid = n.vec && qvec ? (0.85 * vsim + 0.15 * b) : b;
+            // 标签/实体命中：用户明确提到的东西，强行加权
+            if ((n.tags || []).some((t) => { const k = String(t).toLowerCase(); return k.length >= 2 && (qTags.has(k) || query.toLowerCase().indexOf(k) >= 0); })) hybrid += 0.18;
             const pin = n.pinnedUntil && n.pinnedUntil > now ? 1 : 0;
-            const raw = sim * r.sim + recency * r.rec + imp * r.imp + pin * 0.5;
-            return { n: n, raw: raw };
-        }).filter(Boolean).sort((a, b) => b.raw - a.raw);
-        return scored.slice(0, cfg.topK).map((x) => { x.n.accessCount = (x.n.accessCount || 0) + 1; x.n.lastAccess = now; return x.n; });
+
+            // 门槛：有向量时按阈值过滤；没向量时看关键词命中
+            const strong = (n.importance || 0) >= 8 || pin;
+            if (!strong) {
+                if (n.vec && qvec) { if (vsim < cfg.threshold) return null; }
+                else if (b < 0.12) return null;
+            }
+
+            const ageH = Math.max(0, (now - (n.lastAccess || n.ts || now)) / HOUR);
+            const recency = Math.pow(0.999, ageH);
+            const imp = effImp(n, now) / 10;
+            let [simW, recW, impW] = r.w;
+            if (recW > 0 && recency < 0.1) { const re = recW / 2; simW += re; impW += re; recW = 0; }
+            const base = simW * hybrid + recW * recency + impW * imp;
+            return { n: n, score: base + 0.05 * familiarity(n) + (pin ? 0.5 : 0) };
+        }).filter(Boolean).sort((a, b) => b.score - a.score);
+
+        return scored.slice(0, cfg.topK).map((x) => {
+            x.n.accessCount = (x.n.accessCount || 0) + 1;
+            x.n.lastAccess = now;
+            return x.n;
+        });
     }
 
-    // ================= 注入格式 =================
+    // ================= 注入 =================
     function ageLabel(ts) {
         if (!ts) return '';
         const now = Date.now(), m = Math.round((now - ts) / 60000);
@@ -143,20 +384,59 @@
         if (dd < 30) return Math.round(dd / 7) + '周前'; if (dd < 365) return Math.round(dd / 30) + '个月前';
         return Math.round(dd / 365) + '年前';
     }
+    function dueLabel(dueAt) {
+        const d = Math.round((dueAt - Date.now()) / DAY);
+        if (d === 0) return '就是今天';
+        if (d === 1) return '明天'; if (d === 2) return '后天';
+        if (d > 0) return '还有 ' + d + ' 天'; return '已经过了 ' + Math.abs(d) + ' 天';
+    }
+    function plateBlock(c) {
+        const p = palaceOf(c), now = Date.now();
+        let out = '', used = 0;
+        PLATE_ROOMS.forEach((room) => {
+            const pl = plateOf(p, room);
+            if (!pl.entries.length) return;
+            const lines = pl.entries.map((e) => e.text).join('；');
+            if (used + lines.length > 900) return;
+            used += lines.length;
+            out += '\n· ' + PLATE_TITLE[room] + '：' + lines;
+        });
+        if (!out) return '';
+        return '\n\n【记忆宫殿·铭牌】这些是你长期认定、几乎不会变的事（优先级高于零散回忆，别自相矛盾）：' + out
+            + (now ? '' : '');
+    }
+    function antBlock(c) {
+        const p = palaceOf(c), now = Date.now();
+        const live = p.ants.filter((a) => a.status === 'active' && a.dueAt && Math.abs(a.dueAt - now) < 21 * DAY)
+            .sort((a, b) => a.dueAt - b.dueAt).slice(0, 4);
+        if (!live.length) return '';
+        return '\n\n【记忆宫殿·记着的日子】你们约好/ TA 提过的事，别忘了：\n'
+            + live.map((a) => '- ' + a.text + '（' + dueLabel(a.dueAt) + '，' + new Date(a.dueAt).getMonth() + 1 + '月' + new Date(a.dueAt).getDate() + '日）').join('\n')
+            + '\n（到日子了可以主动提，但别像闹钟一样机械）';
+    }
     function fmtNode(n) {
         const r = ROOM_CFG[fixRoom(n.room)];
-        const date = n.ts ? '（' + ageLabel(n.ts) + '）' : '';
-        const imp = n.importance ? ' · 重要性' + n.importance : '';
-        const mood = n.mood ? ' · ' + n.mood : '';
-        return '**[' + r.label + ' · ' + r.desc + ']**' + date + imp + mood + '\n' + n.content;
+        const bits = [];
+        if (n.ts) bits.push(ageLabel(n.ts));
+        if (n.importance) bits.push('重要性' + n.importance);
+        if (n.mood && n.mood !== 'neutral') bits.push(n.mood);
+        return '[' + r.label + (bits.length ? ' · ' + bits.join(' · ') : '') + '] ' + n.content;
     }
     function palaceBlock(c, scene, q) {
         if (!on() || !c) return '';
         const query = (q || '') + ' ' + ((c.chatHistory || []).slice(-3).map((m) => String(m.content || '')).join(' '));
-        const hits = recall(c, query.slice(0, 800), scene);
-        if (!hits.length) return '';
-        const text = hits.map(fmtNode).join('\n\n').slice(0, 2200);
-        return '\n\n【记忆宫殿】这是你脑子里存着的、和现在聊的有关的记忆（按相关度排好的）。像真人回忆一样自然地用上，别逐条复述，也别说「我的记忆里」；没提到的细节不要编。\n' + text;
+        let out = '';
+        try { out += plateBlock(c); } catch (e) {}
+        try { out += antBlock(c); } catch (e) {}
+        try {
+            const hits = recall(c, query.slice(0, 900), scene);
+            if (hits.length) {
+                let text = '', used = 0;
+                for (const n of hits) { const s = fmtNode(n); if (used + s.length > 1700) break; used += s.length; text += (text ? '\n' : '') + s; }
+                if (text) out += '\n\n【记忆宫殿·想起来的片段】和现在聊的有关，按相关度排好。像真人回忆那样自然带出来，别逐条复述、别说「我记得」，没提到的细节别编。\n' + text;
+            }
+        } catch (e) {}
+        return out;
     }
 
     // ================= LLM 提取 =================
@@ -177,24 +457,25 @@
             + '1. 第一人称叙事：用' + name + '的「我」视角记录，用户用「TA」称呼。保持完整事件脉络。\n'
             + '2. 重要性 importance（1-10）控制长度：1-5 写 15-50 字事实；6-7 写 60-120 字含感受；8-10 写 100-200 字完整叙事（起因→经过→我的感受）。\n'
             + '3. 房间 room 分配：\n'
-            + '   - living_room：纯日常琐事（天气、吃啥、随口吐槽，不涉及重要人际关系和深层情感）\n'
+            + '   - living_room：纯日常琐事（天气、吃啥、随口吐槽）\n'
             + '   - bedroom：我和 TA 之间的亲密情感、深层羁绊、感动时刻\n'
             + '   - study：工作、学习、技能、职业\n'
-            + '   - user_room：关于 TA 的一切个人信息、习惯、喜好、性格，以及 TA 的家人朋友同事相关的一切人际事件\n'
+            + '   - user_room：关于 TA 的一切个人信息、习惯、喜好、性格，以及 TA 的家人朋友同事相关的人际事件\n'
             + '   - self_room：我自身的成长、认同变化\n'
             + '   - attic：未解决的矛盾、困惑、受到的伤害\n'
             + '   - windowsill：我的期盼、我们的目标、对未来的憧憬\n'
             + '4. 情绪 mood 选一个：' + MOODS.join('/') + '\n'
-            + '5. tags：2-5 个关键词\n'
+            + '5. tags：2-5 个关键词（人名、地点、爱好、职业都可以）\n'
             + '6. date：该事件实际发生的日期 YYYY-MM-DD（看每条消息前的时间戳），跨日要分别标。\n'
-            + '7. pinDays（可选）：有时效性近期需持续记住的信息（如「TA 这周出差」「TA 后天考试」），填 1-30 天；长期事实不填。\n'
-            + '8. 一个话题通常提取 1-5 条，不要把每句话都变记忆；寒暄闲聊不记。\n\n'
+            + '7. pinDays（可选）：有时效性、近期要持续记住的信息（「TA 这周出差」），填 1-30；长期事实不填。\n'
+            + '8. promise（可选）：这轮里明确约定了将来要做的事（「下周去看展」「明天给你打电话」），写 {"text":"约定内容","due":"YYYY-MM-DD"}。没约定就不写。\n'
+            + '9. 一个话题通常提取 1-5 条，不要把每句话都变记忆；寒暄闲聊不记。\n\n'
             + '新内容（每行前是发生时间）：\n' + lines.join('\n') + '\n\n'
-            + '只输出 JSON 数组，每条：{"content":"第一人称叙事","room":"living_room|bedroom|study|user_room|self_room|attic|windowsill","importance":1-10,"mood":"happy","tags":["关键词"],"date":"YYYY-MM-DD","pinDays":可选数字}。没有就输出 []。';
+            + '只输出 JSON 数组，每条：{"content":"第一人称叙事","room":"living_room|bedroom|study|user_room|self_room|attic|windowsill","importance":1-10,"mood":"happy","tags":["关键词"],"date":"YYYY-MM-DD","pinDays":可选数字,"promise":可选对象}。没有就输出 []。';
     }
     async function runExtract(c, lines, label) {
         try {
-            const out = await (window.memCompletion || chatCompletion)([
+            const out = await chatCompletion([
                 { role: 'system', content: '你是对话记忆整理助手，只输出 JSON。' },
                 { role: 'user', content: extractionPrompt(c, lines, label) }
             ], 0.3);
@@ -203,18 +484,18 @@
         } catch (e) { return null; }
     }
 
-    // ================= 整理（消化聊天 → 提取 → 向量化 → 入库） =================
+    // ================= 消化流水线 =================
     const busy = {}, failAt = {};
     const EVERY_N = () => { try { return Math.max(8, (window.XFloor ? XFloor.every() : 4) * 4); } catch (e) { return 16; } };
 
     async function digest(charId, force) {
         if (!on() || !API_KEY || busy[charId]) return 0;
         if (!force && Date.now() - (failAt[charId] || 0) < 5 * 60000) return 0;
-        let c = getChar(charId); if (!c) return 0;
-        busy[charId] = 1; let n = 0;
+        if (!getChar(charId)) return 0;
+        busy[charId] = 1; let added = 0;
         try {
             for (let round = 0; round < (force ? 3 : 1); round++) {
-                c = getChar(charId); if (!c) break;
+                const c = getChar(charId); if (!c) break;
                 const H = c.chatHistory || [], p = palaceOf(c);
                 let up = Math.min(p.upTo || 0, H.length);
                 if (p.upTo === 0 && !p.nodes.length) up = Math.max(0, H.length - 60);
@@ -224,57 +505,82 @@
                     if ((m.role === 'user' || m.role === 'assistant') && !m.recalled && !m.noMem) batch.push(m);
                 }
                 if (!batch.length || (!force && batch.length < EVERY_N())) break;
-                const lines = batch.map((m) => lineOf(m, c.name));
-                const arr = await runExtract(c, lines, '聊天记录');
+
+                const arr = await runExtract(c, batch.map((m) => lineOf(m, c.name)), '聊天记录');
                 if (!arr) throw new Error('parse');
-                const newNodes = [];
-                for (const it of arr) {
-                    const content = clip(it && it.content, 400); if (!content) continue;
-                    const room = fixRoom(it && it.room);
-                    const imp = Math.max(1, Math.min(10, parseInt(it && it.importance, 10) || 5));
-                    const mood = MOODS.indexOf(it && it.mood) >= 0 ? it.mood : 'neutral';
-                    const tags = Array.isArray(it && it.tags) ? it.tags.slice(0, 5).map((x) => String(x)).filter(Boolean) : [];
-                    p.seq = (p.seq || 0) + 1;
-                    const node = {
-                        id: 'p' + p.seq, content: content, room: room, tags: tags,
-                        importance: imp, mood: mood, vec: null, ts: Date.now(),
-                        accessCount: 0, lastAccess: 0, sc: 'both'
-                    };
-                    if (it.date && /^\d{4}-\d{2}-\d{2}$/.test(String(it.date))) {
-                        const dd = new Date(it.date + 'T00:00:00'); if (!isNaN(dd)) node.ts = dd.getTime();
-                    }
-                    if (it.pinDays && it.pinDays > 0) node.pinnedUntil = Date.now() + Math.min(30, it.pinDays) * DAY;
-                    // 去重：和已有某条太像就跳过
-                    const g = grams(content), dup = p.nodes.find((x) => jac(grams(x.content), g) >= 0.6);
-                    if (dup) continue;
-                    p.nodes.push(node); newNodes.push(node);
-                }
-                // 向量化
-                if (embedReady() && newNodes.length) {
-                    for (const nd of newNodes) {
-                        const v = await embed(nd.content);
-                        if (v) nd.vec = v;
-                    }
-                }
-                // 客厅超容量淘汰
-                const lr = p.nodes.filter((x) => x.room === 'living_room');
-                if (lr.length > 200) {
-                    const now = Date.now();
-                    lr.sort((a, b) => {
-                        const ra = ((a.importance || 1) * 0.5) * Math.pow(0.9972, (now - (a.ts || now)) / 36e5);
-                        const rb = ((b.importance || 1) * 0.5) * Math.pow(0.9972, (now - (b.ts || now)) / 36e5);
-                        return ra - rb;
+
+                save(charId, (cc) => {
+                    const pp = palaceOf(cc);
+                    arr.forEach((it) => {
+                        const content = clip(it && it.content, 420);
+                        if (!content || isDup(pp, content)) return;
+                        let ts = Date.now();
+                        if (it.date && /^\d{4}-\d{2}-\d{2}$/.test(String(it.date))) {
+                            const dd = new Date(it.date + 'T00:00:00'); if (!isNaN(dd)) ts = dd.getTime();
+                        }
+                        addNode(pp, {
+                            content: content, room: it.room, tags: it.tags,
+                            importance: it.importance, mood: it.mood, ts: ts,
+                            pinDays: it.pinDays, src: 'chat'
+                        });
+                        added++;
+                        if (it.promise && it.promise.text) {
+                            let due = 0;
+                            if (it.promise.due && /^\d{4}-\d{2}-\d{2}$/.test(String(it.promise.due))) {
+                                const d2 = new Date(it.promise.due + 'T09:00:00'); if (!isNaN(d2)) due = d2.getTime();
+                            }
+                            addAnt(pp, it.promise.text, due);
+                        }
                     });
-                    const drop = lr.slice(0, lr.length - 200).map((x) => x.id);
-                    p.nodes = p.nodes.filter((x) => !drop.includes(x.id));
+                    pp.upTo = end;
+                    pp.ts = Date.now();
+                    const con = consolidate(pp);
+                    const anc = processAnts(pp);
+                    pushLog(pp, { what: '消化', added: added, line: batch.length, promoted: con.promoted, evicted: con.evicted, anchored: anc });
+                });
+
+                // 新节点向量化（每次最多 20 条，剩下的下次或手动补）
+                if (embedReady()) {
+                    const cc = getChar(charId); if (!cc) break;
+                    const p2n = palaceOf(cc);
+                    const pend = p2n.nodes.filter((n) => !n.vec).slice(-20);
+                    if (pend.length) {
+                        const vs = [];
+                        for (const n of pend) { const v = await embed(n.content); if (v) vs.push([n.id, v]); }
+                        if (vs.length) save(charId, (cx) => { const px = palaceOf(cx); const m = {}; vs.forEach(([id, v]) => { m[id] = v; }); px.nodes.forEach((n) => { if (m[n.id]) n.vec = m[n.id]; }); });
+                    }
                 }
-                p.upTo = end; p.ts = Date.now();
-                await save(charId, (cc) => { cc.palace = p; });
-                n += newNodes.length;
                 if (end >= H.length) break;
             }
+            try { await updatePlates(charId, false); } catch (e) {}
         } catch (e) { failAt[charId] = Date.now(); }
-        busy[charId] = 0; try { paintPalace(); } catch (e) {} return n;
+        busy[charId] = 0;
+        try { paintPalace(); } catch (e) {}
+        return added;
+    }
+
+    // 外部写入（小游戏 / 小应用 / 手动）：直接把一件事写进宫殿并异步向量化
+    async function remember(charId, text, opt) {
+        opt = opt || {};
+        const content = clip(text, 420); if (!content) return null;
+        if (!getChar(charId)) return null;
+        let node = null;
+        save(charId, (cc) => {
+            const p = palaceOf(cc);
+            if (isDup(p, content)) { node = p.nodes.find((x) => jac(grams(x.content), grams(content)) >= 0.62); return; }
+            node = addNode(p, {
+                content: content, room: opt.room || 'bedroom', tags: opt.tags,
+                importance: opt.importance || 6, mood: opt.mood || 'happy',
+                ts: Date.now(), src: opt.src || 'game', sc: opt.sc
+            });
+            consolidate(p);
+        });
+        if (node && embedReady()) {
+            const v = await embed(node.content);
+            if (v) save(charId, (cc) => { const n = palaceOf(cc).nodes.find((x) => x.id === node.id); if (n) n.vec = v; });
+        }
+        try { paintPalace(); } catch (e) {}
+        return node;
     }
 
     // ================= 挂接 =================
@@ -292,94 +598,210 @@
             try { if (c && on()) t += palaceBlock(c, scene, MP.q); } catch (e) {}
             return t;
         });
-        hook('buildChatMessages', (old) => function (userMessage, useHistory, charId) {
+        hook('buildChatMessages', (old) => function (userMessage) {
             MP.q = String(userMessage || ''); let r;
             try { r = old.apply(this, arguments); } finally { MP.q = ''; MP.qvec = null; }
             return r;
         });
-        hook('callPersona', (old) => function (charId, task) { MP.q = String(task || ''); try { return old.apply(this, arguments); } finally { MP.q = ''; MP.qvec = null; } });
+        hook('callPersona', (old) => function (charId, task) {
+            MP.q = String(task || ''); try { return old.apply(this, arguments); } finally { MP.q = ''; MP.qvec = null; }
+        });
         hook('maybeSummarize', (old) => function (charId) {
-            try { setTimeout(() => digest(charId, false), 2000); } catch (e) {}
+            try { setTimeout(() => digest(charId, false), 1500); } catch (e) {}
+            return old.apply(this, arguments);
+        });
+        hook('onUserChatted', (old) => function (charId) {
+            try { setTimeout(() => digest(charId, false), 6000); } catch (e) {}
             return old.apply(this, arguments);
         });
     }
 
-    // ================= 界面：记忆宫殿 =================
-    let viewChar = null, viewRoom = 'all';
+    // ================= 自动流水线（省心的关键） =================
+    let tickAt = 0, booted = false;
+    async function tick() {
+        if (!on() || !API_KEY || busy.__t) return;
+        if (Date.now() - tickAt < 45000) return;
+        tickAt = Date.now(); busy.__t = 1;
+        try {
+            const id = getActiveCharId(); if (!id) return;
+            const c = getChar(id); if (!c) return;
+            const p = palaceOf(c);
+            const pending = (c.chatHistory || []).length - (p.upTo || 0);
+            if (pending >= 6) await digest(id, false);
+            else if (Date.now() - (p.consTs || 0) > 30 * 60000) {
+                let dirty = false;
+                save(id, (cc) => {
+                    const pp = palaceOf(cc);
+                    const con = consolidate(pp);
+                    const anc = processAnts(pp);
+                    pp.consTs = Date.now();
+                    if (con.promoted || con.evicted || anc) { pushLog(pp, { what: '巩固', promoted: con.promoted, evicted: con.evicted, anchored: anc }); dirty = true; }
+                });
+                if (dirty) try { paintPalace(); } catch (e) {}
+                try { await updatePlates(id, false); } catch (e) {}
+            }
+        } catch (e) {} finally { busy.__t = 0; }
+    }
+    function boot() {
+        if (booted) return; booted = true;
+        install();
+        buildEntry();
+        setTimeout(() => { try { buildEntry(); } catch (e) {} }, 2000);
+        setInterval(tick, 20000);
+        setTimeout(tick, 8000);
+    }
+
+    // ================= 界面 =================
+    let viewChar = null, viewTab = 'plate', viewRoom = 'all';
     function paintPalace() {
         const box = $('palaceBox'); if (!box || !viewChar) return;
         const c = getChar(viewChar); if (!c) { box.innerHTML = '<div class="stg-empty">没有这个角色</div>'; return; }
-        const p = palaceOf(c), L = p.nodes.slice();
-        const rooms = ['all'].concat(ROOMS);
-        const list = viewRoom === 'all' ? L : L.filter((x) => x.room === viewRoom);
-        list.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-        const counts = {}; ROOMS.forEach((r) => counts[r] = L.filter((x) => x.room === r).length);
-        const roomBtn = (r) => {
-            const cfg = ROOM_CFG[r], active = viewRoom === r ? ' style="font-weight:bold"' : '';
-            return '<button class="ghost" data-room="' + r + '"' + active + '>' + cfg.label + '(' + counts[r] + ')</button>';
-        };
+        const p = palaceOf(c), L = p.nodes, now = Date.now();
         const pend = Math.max(0, (c.chatHistory || []).length - (p.upTo || 0));
-        box.innerHTML = '<p class="hint-line">' + esc(c.name) + ' 的记忆宫殿 · 共 ' + L.length + ' 条记忆 · 还有 ' + pend + ' 楼聊天没整理' + (busy[c.id] ? ' · 正在整理…' : '') + '</p>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px">'
-            + '<button class="ghost" data-room="all"' + (viewRoom === 'all' ? ' style="font-weight:bold"' : '') + '>全部(' + L.length + ')</button>'
-            + ROOMS.map(roomBtn).join('') + '</div>'
-            + '<div class="cell-group">' + (list.length ? list.map((n) => {
+        const tabs = [['plate', '铭牌'], ['mem', '记忆'], ['ant', '约定'], ['log', '整理记录']];
+        let h = '<p class="hint-line">' + esc(c.name) + ' · 记忆 ' + L.length + ' 条 · 待整理 ' + pend + ' 楼'
+            + (busy[c.id] ? ' · 正在整理…' : '') + '</p>';
+        h += '<div style="display:flex;gap:6px;margin:2px 0 8px">'
+            + tabs.map(([k, t]) => '<button class="ghost" data-tab="' + k + '"' + (viewTab === k ? ' style="font-weight:bold"' : '') + '>' + t + '</button>').join('')
+            + '</div>';
+
+        if (viewTab === 'plate') {
+            h += '<div class="cell-group">';
+            let any = false;
+            PLATE_ROOMS.forEach((room) => {
+                const pl = plateOf(p, room);
+                if (!pl.entries.length) return; any = true;
+                h += '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">' + PLATE_TITLE[room] + ' · ' + pl.entries.length + ' 条 · v' + (pl.version || 0) + '</div>'
+                    + pl.entries.map((e) => '<div style="margin-top:4px;display:flex;gap:6px;align-items:flex-start"><span style="flex:1">' + esc(e.text) + (e.tag ? ' <span style="color:var(--text-sub);font-size:12px">#' + esc(e.tag) + '</span>' : '') + '</div><button class="ghost" data-delplate="' + room + '|' + esc(e.id) + '" style="flex:0 0 auto">删</button></div>').join('')
+                    + '</div>';
+            });
+            if (!any) h += '<div class="stg-empty">还没有铭牌。聊几轮后会自动沉淀出「TA 的事 / 我是谁 / 我们之间 / 我的领域」。</div>';
+            h += '</div>';
+        } else if (viewTab === 'mem') {
+            const counts = {}; ROOMS.forEach((r) => counts[r] = L.filter((x) => x.room === r).length);
+            h += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px">'
+                + '<button class="ghost" data-room="all"' + (viewRoom === 'all' ? ' style="font-weight:bold"' : '') + '>全部(' + L.length + ')</button>'
+                + ROOMS.map((r) => '<button class="ghost" data-room="' + r + '"' + (viewRoom === r ? ' style="font-weight:bold"' : '') + '>' + ROOM_CFG[r].label + '(' + counts[r] + ')</button>').join('')
+                + '</div>';
+            const list = (viewRoom === 'all' ? L : L.filter((x) => x.room === viewRoom)).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+            h += '<div class="cell-group">' + (list.length ? list.map((n) => {
                 const r = ROOM_CFG[fixRoom(n.room)];
-                return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">[' + r.label + '] ' + (n.mood || '') + (n.importance ? ' · 重要性' + n.importance : '') + (n.ts ? ' · ' + ageLabel(n.ts) : '') + (n.pinnedUntil && n.pinnedUntil > Date.now() ? ' · 📌置顶' : '') + (n.vec ? '' : ' · 未向量化') + '</div><div style="margin-top:2px;white-space:pre-wrap">' + esc(n.content) + '</div><div style="margin-top:4px"><button class="ghost" data-del="' + esc(n.id) + '">删除</button></div></div>';
-            }).join('') : '<div class="stg-empty">这个房间还没有记忆。聊上一段后会自动整理，也可以点下面「立即整理」。</div>') + '</div>'
-            + '<div class="stg-btns" style="margin-top:8px"><button class="ghost" data-a="now">立即整理</button><button class="ghost" data-a="add">手动加一条</button><button class="ghost" data-a="clr">清空宫殿</button><button class="ghost" data-a="vec">重新向量化</button></div>'
-            + '<p class="hint-line">记忆宫殿会按和当前话题的相关度（向量相似度）挑最相关的记忆带给 TA。没配向量模型时用文字相似度降级。</p>';
+                return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">[' + r.label + '] '
+                    + (n.mood && n.mood !== 'neutral' ? n.mood + ' · ' : '') + (n.importance ? '重要性' + n.importance + ' · ' : '')
+                    + ageLabel(n.ts) + (n.pinnedUntil && n.pinnedUntil > now ? ' · 📌' : '') + (n.src === 'game' ? ' · 一起玩' : '') + (n.vec ? '' : ' · 未向量化')
+                    + '</div><div style="margin-top:2px;white-space:pre-wrap">' + esc(n.content) + '</div>'
+                    + '<div style="margin-top:4px"><button class="ghost" data-del="' + esc(n.id) + '">删除</button></div></div>';
+            }).join('') : '<div class="stg-empty">这个房间还没有记忆。</div>') + '</div>';
+        } else if (viewTab === 'ant') {
+            const ants = p.ants.slice().sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || (a.dueAt || 9e15) - (b.dueAt || 9e15));
+            h += '<div class="cell-group">' + (ants.length ? ants.map((a) => {
+                const st = a.status === 'active' ? (a.dueAt ? dueLabel(a.dueAt) : '记着') : a.status === 'anchor' ? '人生锚点' : a.status === 'fulfilled' ? '实现了' : '落空了';
+                return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">' + esc(st) + (a.dueAt ? ' · ' + new Date(a.dueAt).getMonth() + 1 + '月' + new Date(a.dueAt).getDate() + '日' : '') + '</div>'
+                    + '<div style="margin-top:2px">' + esc(a.text) + '</div>'
+                    + (a.status === 'active' ? '<div style="margin-top:4px;display:flex;gap:6px"><button class="ghost" data-ant="ful|' + esc(a.id) + '">已实现</button><button class="ghost" data-ant="dis|' + esc(a.id) + '">落空了</button></div>' : '')
+                    + '</div>';
+            }).join('') : '<div class="stg-empty">还没有约定。聊天里答应过的事会自动记在这里。</div>') + '</div>';
+        } else {
+            h += '<div class="cell-group">' + (p.log.length ? p.log.map((l) => {
+                const bits = [];
+                if (l.added) bits.push('新增 ' + l.added + ' 条');
+                if (l.line) bits.push('读了 ' + l.line + ' 行');
+                if (l.promoted) bits.push('晋升 ' + l.promoted);
+                if (l.evicted) bits.push('沉入阁楼 ' + l.evicted);
+                if (l.anchored) bits.push('成锚点 ' + l.anchored);
+                if (l.rooms) bits.push('重写 ' + l.rooms.length + ' 块铭牌');
+                return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">' + ageLabel(l.ts) + ' · ' + esc(l.what) + '</div><div>' + esc(bits.join('，') || '没有变化') + '</div></div>';
+            }).join('') : '<div class="stg-empty">还没有整理记录。</div>') + '</div>';
+        }
+
+        h += '<div class="stg-btns" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px">'
+            + '<button class="ghost" data-a="now">立即整理</button>'
+            + '<button class="ghost" data-a="plate">重写铭牌</button>'
+            + '<button class="ghost" data-a="add">手动加一条</button>'
+            + '<button class="ghost" data-a="vec">补向量</button>'
+            + '<button class="ghost" data-a="clr">清空宫殿</button></div>'
+            + '<p class="hint-line">全自动：聊几轮就会自己消化、自己晋升、自己更新铭牌。铭牌会一直带在提示词里，所以 TA 不会忘掉你是谁。</p>';
+        box.innerHTML = h;
     }
+
     async function onPalace(e) {
         const t = e.target;
-        if (t.dataset && t.dataset.room) { viewRoom = t.dataset.room; paintPalace(); return; }
+        if (t.dataset) {
+            if (t.dataset.tab) { viewTab = t.dataset.tab; paintPalace(); return; }
+            if (t.dataset.room) { viewRoom = t.dataset.room; paintPalace(); return; }
+        }
         const c = getChar(viewChar); if (!c) return;
+        if (t.dataset && t.dataset.delplate) {
+            const [room, id] = String(t.dataset.delplate).split('|');
+            if (!(await uiConfirm('删掉这条铭牌？'))) return;
+            save(viewChar, (cc) => { const pl = plateOf(palaceOf(cc), room); pl.entries = pl.entries.filter((x) => x.id !== id); pl.version = (pl.version || 0) + 1; pl.updatedAt = Date.now(); });
+            paintPalace(); return;
+        }
         if (t.dataset && t.dataset.del) {
             if (!(await uiConfirm('删除这条记忆？'))) return;
-            await save(viewChar, (cc) => { cc.palace.nodes = (cc.palace.nodes || []).filter((x) => x.id !== t.dataset.del); });
+            save(viewChar, (cc) => { const p = palaceOf(cc); p.nodes = p.nodes.filter((x) => x.id !== t.dataset.del); });
+            paintPalace(); return;
+        }
+        if (t.dataset && t.dataset.ant) {
+            const [act, id] = String(t.dataset.ant).split('|');
+            save(viewChar, (cc) => {
+                const p = palaceOf(cc), a = p.ants.find((x) => x.id === id); if (!a) return;
+                a.status = act === 'ful' ? 'fulfilled' : 'disappointed'; a.resolvedAt = Date.now();
+                if (act === 'ful') addNode(p, { content: '我曾经期盼的事实现了：' + a.text, room: 'bedroom', tags: ['期盼实现', '温暖'], importance: 7, mood: 'grateful', src: 'ant' });
+                else addNode(p, { content: '我曾经期盼但最终落空了：' + a.text, room: 'attic', tags: ['期盼落空', '遗憾'], importance: 6, mood: 'sad', src: 'ant' });
+            });
             paintPalace(); return;
         }
         const a = t.dataset && t.dataset.a; if (!a) return;
         if (a === 'now') { t.disabled = true; t.textContent = '整理中…'; const n = await digest(viewChar, true); uiAlert(n ? '整理好了，新增 ' + n + ' 条' : '暂时没有新内容可整理', 1800); paintPalace(); return; }
+        if (a === 'plate') { t.disabled = true; t.textContent = '重写中…'; const n = await updatePlates(viewChar, true); uiAlert(n ? '重写了 ' + n + ' 块铭牌' : '还没有足够的材料', 1800); paintPalace(); return; }
         if (a === 'add') {
-            const v = await uiPrompt('加一条记忆（一句话，第一人称「我」视角）：', '');
+            const v = await uiPrompt('加一条记忆（第一人称「我」视角）：', '');
             if (!v || !String(v).trim()) return;
             const room = await uiPrompt('放到哪个房间？(' + ROOMS.join('/') + '，默认 living_room)', 'living_room');
-            await save(viewChar, (cc) => {
-                const p = palaceOf(cc); p.seq = (p.seq || 0) + 1;
-                p.nodes.push({ id: 'p' + p.seq, content: clip(v, 400), room: fixRoom(room), tags: [], importance: 5, mood: 'neutral', vec: null, ts: Date.now(), accessCount: 0, lastAccess: 0, sc: 'both' });
-            });
+            await remember(viewChar, v, { room: fixRoom(room), importance: 6, src: 'manual' });
             paintPalace(); return;
         }
-        if (a === 'clr') { if (!(await uiConfirm('清空这个角色的整个记忆宫殿？聊天记录和其他记忆不受影响。', { ok: '清空' }))) return; await save(viewChar, (cc) => { cc.palace = { nodes: [], seq: 0, upTo: (cc.chatHistory || []).length }; }); paintPalace(); return; }
+        if (a === 'clr') {
+            if (!(await uiConfirm('清空这个角色的整个记忆宫殿？聊天记录和其他记忆不受影响。', { ok: '清空' }))) return;
+            save(viewChar, (cc) => { cc.palace = { nodes: [], seq: 0, upTo: (cc.chatHistory || []).length, plates: {}, ants: [], log: [] }; });
+            paintPalace(); return;
+        }
         if (a === 'vec') {
             if (!embedReady()) { uiAlert('先在设置里配好向量模型（地址 / Key / 模型名）'); return; }
             t.disabled = true; t.textContent = '向量化中…';
-            let done = 0;
-            await save(viewChar, (cc) => { const p = palaceOf(cc); p.nodes.forEach((n) => { if (!n.vec) done++; }); });
-            const cs = getChars(), cc = cs.find((x) => x.id === viewChar);
-            if (cc) {
-                for (const n of cc.palace.nodes) { if (!n.vec) { const v = await embed(n.content); if (v) { n.vec = v; } } }
-                saveChars(cs);
-            }
-            uiAlert('向量化完成（' + done + ' 条）', 1500); paintPalace(); return;
+            const cc = getChar(viewChar); if (!cc) return;
+            const pend = palaceOf(cc).nodes.filter((n) => !n.vec);
+            const vs = [];
+            for (const n of pend) { const v = await embed(n.content); if (v) vs.push([n.id, v]); }
+            if (vs.length) save(viewChar, (cx) => { const p = palaceOf(cx), m = {}; vs.forEach(([id, v]) => { m[id] = v; }); p.nodes.forEach((n) => { if (m[n.id]) n.vec = m[n.id]; }); });
+            uiAlert('补完 ' + vs.length + ' 条', 1500); paintPalace(); return;
         }
     }
+
     window.openPalace = function (charId) {
-        viewChar = charId || (typeof currentChatCharId !== 'undefined' ? currentChatCharId : null) || getActiveCharId();
-        viewRoom = 'all';
+        viewChar = charId || (typeof currentChatCharId !== 'undefined' && currentChatCharId) || getActiveCharId();
+        viewTab = 'plate'; viewRoom = 'all';
         if (!viewChar) { uiAlert('先选一个角色'); return; }
-        stageOpen('记忆宫殿', (b) => { b.innerHTML = '<div id="palaceBox"></div>'; const box = $('palaceBox'); paintPalace(); box.addEventListener('click', onPalace); }, () => { viewChar = null; });
+        stageOpen('记忆宫殿', (b) => {
+            b.innerHTML = '<div id="palaceBox"></div>';
+            const box = $('palaceBox'); paintPalace(); box.addEventListener('click', onPalace);
+        }, () => { viewChar = null; });
     };
     function buildEntry() {
         const anchor = $('mpEntry') || $('memStatus'); if (!anchor || $('palaceEntry')) return;
         const d = document.createElement('div'); d.id = 'palaceEntry'; d.className = 'cell-group'; d.style.marginTop = '10px';
-        d.innerHTML = '<div class="cell-item" style="cursor:pointer"><span>记忆宫殿（向量长期记忆）</span><span class="cell-arrow">›</span></div>';
-        d.firstChild.onclick = () => window.openPalace(); anchor.insertAdjacentElement('afterend', d);
+        d.innerHTML = '<div class="cell-item" style="cursor:pointer"><span>记忆宫殿（长期记忆 · 铭牌）</span><span class="cell-arrow">›</span></div>';
+        d.firstChild.onclick = () => window.openPalace();
+        anchor.insertAdjacentElement('afterend', d);
     }
 
     install();
-    setTimeout(() => { install(); buildEntry(); }, 1500);
-    setTimeout(buildEntry, 2500);
-    window.MemPalace = { digest: digest, recall: recall, palaceBlock: palaceBlock, palaceCfg: palaceCfg, embed: embed, cosine: cosine, cacheQuery: cacheQuery };
+    if (window.storeReady && window.storeReady.then) window.storeReady.then(boot, boot); else boot();
+
+    window.MemPalace = {
+        digest: digest, remember: remember, recall: recall, palaceBlock: palaceBlock,
+        palaceCfg: palaceCfg, embed: embed, cosine: cosine, cacheQuery: cacheQuery,
+        updatePlates: updatePlates, consolidate: consolidate, palaceOf: palaceOf
+    };
 })();
