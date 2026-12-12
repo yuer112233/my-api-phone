@@ -28,13 +28,15 @@
         '· Kin.beep(频率, 时长, 波形)：发声。Kin.sfx("click"|"pop"|"coin"|"win"|"lose")：内置音效。',
         '好的作品应当真的用上一两样：点按有 Kin.haptic + Kin.sfx，得分/Save 用 Kin.store，赢了 Kin.confetti。',
         '',
-        '【和角色一起玩（可选，但很加分）】',
+        '【和角色一起玩（默认就要做，不是加分项）】',
         '· Kin.char() → {id,name} 或 null：当前邀请的角色。打开时先 await 一次，有角色就做一个"和 TA 一起玩"的版本。',
         '· Kin.invite() → 让用户挑一个角色，返回同上。',
         '· Kin.ask("想问你的一句话") → 角色真的按人设回你一句（会等 1-5 秒，要给"TA 正在想…"的过场，别卡住界面）。',
         '· Kin.played({title:"游戏名", detail:"这局发生了什么"}) → 结束时调用一次，TA 会记住你们一起玩过什么。',
         '· Kin.remember("想让它记住的一句话") → 记一条具体的事。',
-        '角色相关的调用都可能失败（没邀请 / 没配 API），必须 try 或判空，失败就退回单人玩法，绝对不能让页面卡住或报错。',
+        '只要 Kin.char() 拿得到角色，页面里就必须出现 TA：开局 TA 说一句、关键节点 TA 点评、结算页显示 TA 的评价。',
+        '结束这一局时一定调用一次 Kin.played({title:"游戏名", detail:"这局发生了什么"})，这样 TA 会真的记住。',
+        '拿不到角色（Kin 不存在或 Kin.char() 返回 null）时，才退回纯单人玩法，并在界面上留一句「邀请一个角色一起玩」。',
         '有角色的玩法举例：开局 TA 说一句欢迎词；答题时 TA 出题；输了 TA 安慰你；结算页显示 TA 的评价 + 调一次 Kin.played。',
         '',
         '【美术要求：不要模板感】',
@@ -187,10 +189,11 @@
             v = document.createElement('div'); v.id = 'mkViewer'; v.className = 'mk-viewer hidden';
             v.innerHTML = '<div class="mk-vbar"><button type="button" id="mkVBack">‹ 返回</button><span id="mkVTitle"></span><b class="mk-vsp"></b>'
                 + '<button type="button" id="mkVChar" style="max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">邀请角色</button></div>'
-                + '<iframe id="mkVFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>';
+                + '<iframe id="mkVFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>'
+                + '<div id="mkVLayer" class="mk-vlayer hidden"></div>';
             (document.querySelector('.phone') || document.body).appendChild(v);
             $('mkVBack').onclick = function () { viewerBack(); };
-            $('mkVChar').onclick = function () { pickChar().then(function () { updateVBar(); }); };
+            $('mkVChar').onclick = function () { pickChar().then(function (c) { updateVBar(); if (c) vLayerSay(); }); };
         }
         var d = $('desktop');
         vFrom = (d && d.classList.contains('hidden')) ? 'agent' : 'desk';
@@ -289,6 +292,33 @@
         var b = $('mkVChar'); if (!b) return;
         var c = invitedChar();
         b.textContent = c ? ('👤 ' + (c.name || 'TA')) : '邀请角色';
+        vLayerShow();
+    }
+    // 角色在场浮层：作品没用 Kin 也照样能参与
+    function vLayerShow() {
+        var v = $('mkVLayer'); if (!v) return;
+        var c = invitedChar();
+        if (!c) { v.classList.add('hidden'); v.innerHTML = ''; v.dataset.cid = ''; return; }
+        v.classList.remove('hidden');
+        if (v.dataset.cid === c.id && $('mkVLSay')) return;
+        v.dataset.cid = c.id;
+        v.innerHTML = '<div class="mk-vl-head"><b>' + esc(c.name || 'TA') + '</b><button type="button" id="mkVLSay">让 TA 说一句</button></div><div class="mk-vl-txt" id="mkVLTxt"></div>';
+        $('mkVLSay').onclick = vLayerSay;
+    }
+    function vLayerSay() {
+        var c = invitedChar(); if (!c) return;
+        var txt = $('mkVLTxt'), b = $('mkVLSay');
+        var title = (($('mkVTitle') && $('mkVTitle').textContent) || '这个小应用').trim();
+        if (txt) txt.textContent = 'TA 正在想…';
+        if (b) b.disabled = true;
+        callPersona(c.id, '你正和 TA 一起玩「' + title + '」。说一句符合你人设的话：可以点评、加油、调侃或撒娇，40 字以内，口语。只输出这句话。', 0.95)
+            .then(function (t) {
+                var s = String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+                if (txt) txt.textContent = s || '……';
+                if (s) { try { store.setItem('mkLastSay', s); } catch (e) { } }
+            })
+            .catch(function () { if (txt) txt.textContent = '这次没说出来，再试一次？'; })
+            .then(function () { if (b) b.disabled = false; });
     }
     function pickChar() {
         return new Promise(function (res) {
