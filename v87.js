@@ -18,7 +18,7 @@
         personaPick: ['info', 20], v85Gender: ['info', 30],
         xhBox: ['info', 50], v50Box: ['info', 51], cutBox: ['info', 52],
         v86Stk: ['chat', 30], cdApiBox: ['chat', 40], cdCallBox: ['chat', 50],
-        xmBox: ['mem', 21, 'book'], msBox: ['mem', 31, 'sync'], mpEntry: ['mem', 40]
+        xmBox: ['mem', 21, 'book'], msBox: ['mem', 31, 'sync'], mpEntry: ['mem', 40], palaceEntry: ['mem', 41]
     };
 
     function mk(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }

@@ -980,6 +980,7 @@ function buildCharacterCard(char, scene) {
 async function askAI(userMessage, useHistory, charId, opts) {
     if (!API_KEY) throw new Error("请先点击桌面上的【设置】，填入你的 API Key。");
     opts = opts || {};
+    if (window.MemPalace) try { await MemPalace.cacheQuery(userMessage); } catch (e) {}
     const messages = buildChatMessages(userMessage, useHistory, charId, opts);
     const response = await fetchChat(messages, false, opts.signal);
     if (!response.ok) throw await apiFail(response);
@@ -1413,6 +1414,7 @@ async function askAIStream(userMessage, useHistory, charId, opts, onDelta) {
 async function askAIStreamOnce(userMessage, useHistory, charId, opts, onDelta) {
     if (!API_KEY) throw new Error("请先点击桌面上的【设置】，填入你的 API Key。");
     opts = opts || {};
+    if (window.MemPalace) try { await MemPalace.cacheQuery(userMessage); } catch (e) {}
     const messages = buildChatMessages(userMessage, useHistory, charId, opts);
     const response = await fetchChat(messages, true, opts.signal);
     if (!response.ok) throw await apiFail(response);
@@ -1938,6 +1940,11 @@ try { if (store.getItem('bracketCheck') == null && /^(0|false)$/.test(String(sto
     if (sm) { sm.value = sendMode(); const u = () => { sr.style.display = sm.value === 'idle' ? '' : 'none'; }; u(); sm.onchange = () => { sv('sendMode', sm.value); u(); refreshPend(); }; }
     if (si) { si.value = idleSecs(); siv.textContent = si.value; si.oninput = () => { siv.textContent = si.value; sv('sendIdle', si.value); }; }
     const rp = g('replyPaceSel'); if (rp) { rp.value = replyPace(); rp.onchange = () => sv('replyPace', rp.value); }
+    // 记忆宫殿设置
+    const po = g('palaceOn'); if (po) { po.checked = String(store.getItem('palaceOn') || '1') !== '0'; po.onchange = () => sv('palaceOn', po.checked ? '1' : '0'); }
+    ['embedUrl', 'embedKey', 'embedModel'].forEach(k => { const el = g(k); if (el) { el.value = store.getItem(k) || ''; el.onchange = () => sv(k, el.value.trim()); } });
+    const pth = g('palaceThreshold'), pthv = g('palaceThVal'); if (pth) { pth.value = String(store.getItem('palaceThreshold') || '0.3'); if (pthv) pthv.textContent = pth.value; pth.oninput = () => { if (pthv) pthv.textContent = pth.value; sv('palaceThreshold', pth.value); }; }
+    const ptk = g('palaceTopK'), ptkv = g('palaceTopKVal'); if (ptk) { ptk.value = String(store.getItem('palaceTopK') || '12'); if (ptkv) ptkv.textContent = ptk.value; ptk.oninput = () => { if (ptkv) ptkv.textContent = ptk.value; sv('palaceTopK', ptk.value); }; }
 })();
 (function () {
     const t = document.getElementById('chatTempRange'), tv = document.getElementById('chatTempVal'), b = document.getElementById('liveEditBtn');
