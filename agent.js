@@ -166,6 +166,7 @@
     function isViewerOpen() { var v = $('mkViewer'); return !!v && !v.classList.contains('hidden'); }
     function findApp(id) { var a = null; apps.forEach(function (x) { if (x.id === id) a = x; }); return a; }
     function openViewer(html, title, appId) {
+        try {
         var v = $('mkViewer');
         if (!v) {
             v = document.createElement('div'); v.id = 'mkViewer'; v.className = 'mk-viewer hidden';
@@ -185,6 +186,7 @@
         v.classList.remove('hidden');
         backArmed = true;
         try { history.pushState({ mkView: 1 }, ''); } catch (e) { backArmed = false; }
+        } catch (e) { uiAlert('预览出错：' + (e && e.message || e)); }
     }
     function closeViewer() {
         var v = $('mkViewer'); if (!v) return;
@@ -642,12 +644,16 @@
         open: function (id) { var a = window.MKAPPS.byId(id); if (a) a.go(); }
     };
 
-    // 启动：读作品 → 让桌面能画出自定义图标
-    loadApps(); loadChat();
+    // 启动：等 store（IndexedDB）读完再读作品，否则刷新后作品会丢失
     function boot() {
+        loadApps(); loadChat();
         try { renderHome(); } catch (e) { }
         initUI();
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-    else setTimeout(boot, 60);
+    function start() {
+        if (window.storeReady && window.storeReady.then) window.storeReady.then(boot, boot);
+        else boot();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
 })();
