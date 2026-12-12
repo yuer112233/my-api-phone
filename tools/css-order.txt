@@ -52,3 +52,4 @@ fanfare.css
 agent.css
 radio.css
 xhs-lite.css
+mascot.css
