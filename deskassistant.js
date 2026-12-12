@@ -268,7 +268,7 @@
     hookPreset();
 
     function installIcon() {
-        if (window.HOME_APPS && !HOME_APPS.some(a => a.id === 'dskA')) {
+        if (typeof HOME_APPS !== 'undefined' && HOME_APPS && !HOME_APPS.some(a => a.id === 'dskA')) {
             HOME_APPS.splice(HOME_APPS.findIndex(a => a.id === 'workshop') + 1, 0,
                 { id: 'dskA', name: '小助手', cls: 'dskA-icon', face: '(✿◡‿◡)', go: () => window.DeskA.open() });
             try { const h = JSON.parse(store.getItem('homeLayout') || 'null'); if (h && h.items && !h.items.some(i => i.t === 'a' && i.id === 'dskA')) { h.items.push({ t: 'a', id: 'dskA', page: 1 }); saveHome(h); } } catch (e) { }

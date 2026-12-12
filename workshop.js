@@ -308,22 +308,36 @@
         v.classList.remove('hidden');
         if (v.dataset.cid === c.id && $('mkVLSay')) return;
         v.dataset.cid = c.id;
-        v.innerHTML = '<div class="mk-vl-head"><b>' + esc(c.name || 'TA') + '</b><button type="button" id="mkVLSay">让 TA 行动</button></div><div class="mk-vl-txt" id="mkVLTxt"></div>';
-        $('mkVLSay').onclick = vLayerSay;
+        v.innerHTML = '<div class="mk-vl-head"><b>' + esc(c.name || 'TA') + '</b><button type="button" id="mkVLSay">让 TA 行动</button></div>'
+            + '<div class="mk-vl-txt" id="mkVLTxt"></div>'
+            + '<div class="mk-vl-turn" style="display:flex;gap:6px;margin-top:8px">'
+            + '<input id="mkVLIn" type="text" placeholder="描述当前局面，TA 会真的下场玩…" style="flex:1;min-width:0;padding:8px 10px;border:1px solid rgba(138,111,124,.35);border-radius:10px;font-size:14px;background:var(--bg-color,#fff);color:var(--text-color,#3a2a32)">'
+            + '<button type="button" id="mkVLGo" style="padding:8px 14px;border:0;border-radius:10px;background:var(--theme-color,#e8a0b8);color:#fff;font-size:14px">出手</button></div>';
+        $('mkVLSay').onclick = () => vLayerTurn('');
+        $('mkVLGo').onclick = () => {
+            const inp = $('mkVLIn'), t = (inp && inp.value || '').trim();
+            if (!t) { if (inp) inp.placeholder = '先写一句当前局面（例如：轮到 TA 出牌，桌面还有 3 张）'; return; }
+            if (inp) inp.value = '';
+            vLayerTurn(t);
+        };
+        $('mkVLIn').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); const b = $('mkVLGo'); if (b) b.onclick(); } };
     }
-    function vLayerSay() {
+    function vLayerTurn(sceneText) {
         const c = invitedChar(); if (!c) return;
         const txt = $('mkVLTxt'), b = $('mkVLSay');
         const title = (($('mkVTitle') && $('mkVTitle').textContent) || '这个小应用').trim();
         if (txt) txt.textContent = 'TA 正在想…';
         if (b) b.disabled = true;
-        appAct({ title: title, scene: '游戏刚开始或进行中，轮到你出手了，展示一下你的风格。' })
+        appAct({ title: title, scene: sceneText || '游戏刚开始或进行中，轮到你出手了，展示一下你的风格。' })
             .then(r => {
                 if (txt) {
                     const say = r && r.say ? r.say : '';
                     const act = r && r.action ? '（' + r.action + '）' : '';
                     const s = (say + ' ' + act).trim();
                     txt.textContent = s || '……';
+                }
+                if (r && (r.say || r.action)) {
+                    appRemember({ t: '我们一起玩「' + title + '」。局面：' + (sceneText || '开局') + '；' + (c.name || 'TA') + '说：' + (r.say || '') + '；行动：' + (r.action || '') });
                 }
             })
             .catch(() => { if (txt) txt.textContent = '这次没反应，再试一次？'; })
