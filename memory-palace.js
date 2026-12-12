@@ -49,29 +49,87 @@
     function grams(s) { const t = norm(s), g = []; for (let i = 0; i < t.length - 1; i++) g.push(t.slice(i, i + 2)); if (t.length === 1) g.push(t); return g; }
     function jac(a, b) { const A = new Set(a), B = new Set(b); let n = 0; A.forEach((x) => { if (B.has(x)) n++; }); return n / Math.max(1, A.size + B.size - n); }
 
-    // BM25（中文按相邻二字切）
-    function bm25(nodes, query) {
-        const q = Array.from(new Set(grams(query)));
-        const out = {};
-        if (!q.length || !nodes.length) return out;
-        const docs = nodes.map((n) => grams(n.content + ' ' + (n.tags || []).join(' ')));
-        const N = docs.length;
-        const avgdl = docs.reduce((s, d) => s + d.length, 0) / N || 1;
-        const df = {};
-        docs.forEach((d) => { Array.from(new Set(d)).forEach((t) => { df[t] = (df[t] || 0) + 1; }); });
-        const k1 = 1.2, b = 0.75;
-        nodes.forEach((n, i) => {
-            const d = docs[i], tf = {};
-            d.forEach((t) => { tf[t] = (tf[t] || 0) + 1; });
+    // 轻量索引只留在内存里：一次构建，之后按查询词读取倒排表。
+    // 向量用 12 位局部敏感哈希先分桶，避免每轮对几千条向量逐一做余弦。
+    const IDX = new WeakMap();
+    const BOX_LIVE_COMPRESS = 4, BOX_LIVE_CAP = 15, BOX_EVENT_CAP = 12;
+    function vecSig(v) {
+        if (!v || !v.length) return 0;
+        let h = 0;
+        for (let i = 0; i < 12; i++) {
+            const a = (i * 131 + 17) % v.length, b0 = (i * 277 + 53) % v.length, b = b0 === a ? (b0 + 1) % v.length : b0;
+            if ((v[a] || 0) >= (v[b] || 0)) h |= (1 << i);
+        }
+        return h;
+    }
+    function boxOf(p, id) { return (p.boxes || []).find((b) => b.id === id); }
+    function indexBoxMeta(x, p, b) {
+        if (!b) return;
+        const tokens = new Set(grams(b.name + ' ' + (b.tags || []).join(' ')));
+        b.liveMemoryIds.concat(b.archivedMemoryIds || []).forEach((id) => {
+            const d = x.docs.get(id); if (d) d.tf.forEach((v, k) => tokens.add(k));
+        });
+        tokens.forEach((t) => { let a = x.boxPost.get(t); if (!a) { a = new Set(); x.boxPost.set(t, a); } a.add(b.id); });
+    }
+    function indexAdd(x, p, n) {
+        if (!n || x.docs.has(n.id)) return;
+        const text = n.content + ' ' + (n.tags || []).join(' ');
+        const tf = new Map(); grams(text).forEach((t) => tf.set(t, (tf.get(t) || 0) + 1));
+        const d = { n: n, tf: tf, len: grams(text).length || 1 };
+        x.docs.set(n.id, d); x.nodeMap.set(n.id, n); x.total += d.len;
+        const key = norm(n.content); if (!x.exact.has(key)) x.exact.set(key, n);
+        tf.forEach((v, t) => { let a = x.post.get(t); if (!a) { a = new Set(); x.post.set(t, a); } a.add(n.id); });
+        if (n.vec) {
+            const s = vecSig(n.vec); let a = x.vec.get(s); if (!a) { a = new Set(); x.vec.set(s, a); } a.add(n.id);
+        }
+        if (n.eventBoxId) indexBoxMeta(x, p, boxOf(p, n.eventBoxId));
+    }
+    function ensureIndex(p) {
+        let x = IDX.get(p); if (x) return x;
+        x = { docs: new Map(), nodeMap: new Map(), post: new Map(), boxPost: new Map(), vec: new Map(), exact: new Map(), total: 0, recent: [], important: [] };
+        p.nodes.forEach((n) => indexAdd(x, p, n));
+        (p.boxes || []).forEach((b) => indexBoxMeta(x, p, b));
+        x.recent = p.nodes.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 30).map((n) => n.id);
+        x.important = p.nodes.filter((n) => !n.archived && !n.isBoxSummary).sort((a, b) => (b.importance || 0) - (a.importance || 0) || (b.ts || 0) - (a.ts || 0)).slice(0, 30).map((n) => n.id);
+        IDX.set(p, x); return x;
+    }
+    function relatedIds(x, text, cap) {
+        const terms = Array.from(new Set(grams(text))).map((t) => ({ t: t, a: x.post.get(t) })).filter((z) => z.a).sort((a, b) => a.a.size - b.a.size);
+        const out = new Set(), limit = cap || 500;
+        for (const z of terms) {
+            if (z.a.size > Math.max(900, x.docs.size * 0.3) && out.size) continue;
+            for (const id of z.a) { out.add(id); if (out.size >= limit) break; }
+            if (out.size >= limit) break;
+        }
+        return out;
+    }
+    function lexicalScores(x, ids, query) {
+        const q = Array.from(new Set(grams(query))), out = {}, N = Math.max(1, x.docs.size), avg = x.total / N || 1;
+        ids.forEach((id) => {
+            const d = x.docs.get(id); if (!d) return;
             let s = 0;
             q.forEach((t) => {
-                const f = tf[t]; if (!f) return;
-                const idf = Math.log(1 + (N - (df[t] || 0) + 0.5) / ((df[t] || 0) + 0.5));
-                s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * (d.length / avgdl)));
+                const f = d.tf.get(t) || 0, post = x.post.get(t); if (!f || !post) return;
+                const idf = Math.log(1 + (N - post.size + 0.5) / (post.size + 0.5));
+                s += idf * (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * d.len / avg));
             });
-            out[n.id] = s;
+            if (s) out[id] = s;
         });
         return out;
+    }
+    function vectorIds(x, qvec) {
+        const out = new Set(); if (!qvec) return out;
+        const s = vecSig(qvec), sigs = [s]; for (let i = 0; i < 12; i++) sigs.push(s ^ (1 << i));
+        sigs.forEach((k) => { const a = x.vec.get(k); if (a) a.forEach((id) => { if (out.size < 600) out.add(id); }); });
+        return out;
+    }
+    function routeBoxes(x, p, query) {
+        const q = Array.from(new Set(grams(query))), count = new Map();
+        q.map((t) => ({ t: t, a: x.boxPost.get(t) })).filter((z) => z.a).sort((a, b) => a.a.size - b.a.size).slice(0, 40).forEach((z) => {
+            z.a.forEach((id) => count.set(id, (count.get(id) || 0) + 1));
+        });
+        return Array.from(count.entries()).map(([id, hits]) => ({ b: boxOf(p, id), score: hits / Math.max(1, Math.min(q.length, 16)) }))
+            .filter((z) => z.b).sort((a, b) => b.score - a.score || (b.b.updatedAt || 0) - (a.b.updatedAt || 0)).slice(0, 3);
     }
 
     function cosine(a, b) {
@@ -125,6 +183,8 @@
         if (!c.palace) c.palace = {};
         const p = c.palace;
         if (!p.nodes) p.nodes = [];
+        if (!p.boxes) p.boxes = [];
+        if (!p.boxSeq) p.boxSeq = 0;
         if (!p.seq) p.seq = 0;
         if (p.upTo == null) p.upTo = 0;
         if (!p.plates) p.plates = {};
@@ -164,8 +224,8 @@
     function consolidate(p) {
         const now = Date.now();
         let promoted = 0, evicted = 0;
-        p.nodes.forEach((n) => { if (shouldPromote(n, now)) { n.room = 'bedroom'; n.promotedAt = now; promoted++; } });
-        const lr = p.nodes.filter((n) => n.room === 'living_room');
+        p.nodes.forEach((n) => { if (!n.archived && !n.isBoxSummary && shouldPromote(n, now)) { n.room = 'bedroom'; n.promotedAt = now; promoted++; } });
+        const lr = p.nodes.filter((n) => !n.archived && !n.isBoxSummary && n.room === 'living_room');
         if (ROOM_CFG.living_room.cap && lr.length > ROOM_CFG.living_room.cap) {
             lr.sort((a, b) => effImp(a, now) - effImp(b, now));
             const drop = lr.slice(0, lr.length - ROOM_CFG.living_room.cap);
@@ -195,9 +255,9 @@
         p.seq = (p.seq || 0) + 1;
         const node = {
             id: 'p' + p.seq,
-            content: clip(o.content, 420),
+            content: clip(o.content, o.isBoxSummary ? 2400 : 420),
             room: fixRoom(o.room),
-            tags: Array.isArray(o.tags) ? o.tags.slice(0, 5).map((x) => clip(x, 12)).filter(Boolean) : [],
+            tags: Array.isArray(o.tags) ? o.tags.slice(0, o.isBoxSummary ? 12 : 5).map((x) => clip(x, 16)).filter(Boolean) : [],
             importance: Math.max(1, Math.min(10, parseInt(o.importance, 10) || 5)),
             mood: MOODS.indexOf(o.mood) >= 0 ? o.mood : 'neutral',
             vec: null,
@@ -208,12 +268,72 @@
         };
         if (o.pinDays > 0) node.pinnedUntil = Date.now() + Math.min(60, o.pinDays) * DAY;
         if (o.dueAt) node.dueAt = o.dueAt;
+        if (o.isBoxSummary) node.isBoxSummary = true;
         p.nodes.push(node);
+        const x = ensureIndex(p); indexAdd(x, p, node);
+        x.recent = [node.id].concat(x.recent.filter((id) => id !== node.id)).slice(0, 30);
+        if (!node.isBoxSummary) attachBox(p, node);
         return node;
     }
-    function isDup(p, content) {
-        const g = grams(content);
-        return p.nodes.some((x) => jac(grams(x.content), g) >= 0.62);
+    function findDup(p, content) {
+        const x = ensureIndex(p), exact = x.exact.get(norm(content)); if (exact) return exact;
+        const g = grams(content), candidates = relatedIds(x, content, 240);
+        let best = null, bs = 0.62;
+        candidates.forEach((id) => {
+            const n = x.nodeMap.get(id); if (!n || n.isBoxSummary) return;
+            const s = jac(grams(n.content), g); if (s >= bs) { best = n; bs = s; }
+        });
+        return best;
+    }
+    function newBox(p, name, tags, predecessor) {
+        const now = Date.now();
+        const b = { id: 'eb' + (++p.boxSeq), name: clip(name || '一段共同经历', 24), tags: (tags || []).slice(0, 10), summaryNodeId: null,
+            liveMemoryIds: [], archivedMemoryIds: [], compressionCount: 0, createdAt: now, updatedAt: now, lastCompressedAt: 0,
+            sealed: false, predecessorBoxId: predecessor || '' };
+        p.boxes.push(b); return b;
+    }
+    function sealIfFull(p, b) {
+        if (b.liveMemoryIds.length + b.archivedMemoryIds.length >= BOX_EVENT_CAP) { b.sealed = true; b.sealedAt = b.sealedAt || Date.now(); }
+        b.updatedAt = Date.now();
+    }
+    function attachBox(p, node) {
+        if (!p.boxes || node.eventBoxId || node.isBoxSummary) return;
+        const x = ensureIndex(p), g = grams(node.content), ntags = new Set((node.tags || []).map((t) => String(t).toLowerCase()));
+        let best = null, bs = 0;
+        relatedIds(x, node.content + ' ' + (node.tags || []).join(' '), 260).forEach((id) => {
+            const n = x.nodeMap.get(id); if (!n || n.id === node.id || n.archived) return;
+            const shared = (n.tags || []).filter((t) => ntags.has(String(t).toLowerCase()));
+            const score = jac(g, grams(n.content)) + (shared.length ? 0.2 : 0);
+            if (score > bs) { best = { n: n, shared: shared }; bs = score; }
+        });
+        if (!best || bs < (best.shared.length ? 0.24 : 0.32)) return;
+        let b = best.n.eventBoxId ? boxOf(p, best.n.eventBoxId) : null;
+        if (b && (b.sealed || b.liveMemoryIds.length >= BOX_LIVE_CAP)) {
+            const nb = newBox(p, b.name, b.tags, b.id); b = nb;
+        } else if (!b) {
+            b = newBox(p, best.shared[0] || clip(best.n.tags[0] || node.tags[0] || '一段共同经历', 16), best.shared.length ? best.shared : (node.tags || []).concat(best.n.tags || []));
+            if (!best.n.isBoxSummary) { best.n.eventBoxId = b.id; b.liveMemoryIds.push(best.n.id); }
+        }
+        if (b.liveMemoryIds.indexOf(node.id) < 0) b.liveMemoryIds.push(node.id);
+        node.eventBoxId = b.id; sealIfFull(p, b); indexBoxMeta(x, p, b);
+    }
+    // 旧版记忆不丢：每次只把少量“同房间且有共同标签”的旧节点归入盒子。
+    // 没把握的不硬分组；后续新记忆仍会通过相似度自动关联。
+    function migrateLegacy(p, maxBoxes) {
+        let made = 0;
+        const groups = new Map();
+        p.nodes.filter((n) => !n.eventBoxId && !n.archived && !n.isBoxSummary).sort((a, b) => (a.ts || 0) - (b.ts || 0)).forEach((n) => {
+            const tag = (n.tags || []).find((t) => String(t).trim().length >= 2); if (!tag) return;
+            const k = fixRoom(n.room) + '|' + String(tag).toLowerCase(), a = groups.get(k) || [];
+            if (a.length < BOX_LIVE_COMPRESS) a.push(n); groups.set(k, a);
+        });
+        for (const a of groups.values()) {
+            if (a.length < BOX_LIVE_COMPRESS) continue;
+            const b = newBox(p, a[0].tags[0] + '相关的回忆', a[0].tags);
+            a.forEach((n) => { n.eventBoxId = b.id; b.liveMemoryIds.push(n.id); });
+            sealIfFull(p, b); if (++made >= (maxBoxes || 2)) break;
+        }
+        return made;
     }
 
     // ================= 铭牌：提示词 / 合并 / 更新 =================
@@ -278,7 +398,7 @@
         const material = {}, work = [];
         PLATE_ROOMS.forEach((room) => {
             const pl = plateOf(p, room);
-            const all = p.nodes.filter((n) => n.room === room);
+            const all = p.nodes.filter((n) => !n.archived && !n.isBoxSummary && n.room === room);
             const fresh = all.filter((n) => (n.ts || 0) > (pl.updatedAt || 0)).sort((a, b) => (b.importance || 0) - (a.importance || 0)).slice(0, 30);
             material[room] = fresh.map((n) => clip(n.content, 70));
             if (force || fresh.length >= 2 || (all.length >= 3 && !pl.entries.length)) work.push(room);
@@ -305,7 +425,7 @@
                 }
                 if (!list) {
                     // 兜底：LLM 没给出这个房间，就机械并入新条目，避免候选静默蒸发
-                    const all = pp.nodes.filter((n) => n.room === room && (n.ts || 0) > (pl.updatedAt || 0))
+                    const all = pp.nodes.filter((n) => !n.archived && !n.isBoxSummary && n.room === room && (n.ts || 0) > (pl.updatedAt || 0))
                         .sort((a, b) => (b.importance || 0) - (a.importance || 0)).slice(0, 3);
                     const cand = all.map((n) => ({ text: clip(n.content, PLATE_TARGET), tag: (n.tags || [])[0] || '' }));
                     list = mergePlate(room, pl.entries, cand, now);
@@ -333,44 +453,58 @@
     function recall(c, query, scene) {
         const p = palaceOf(c), L = p.nodes;
         if (!L.length) return [];
-        const cfg = palaceCfg(), now = Date.now(), qvec = MP.qvec;
+        const cfg = palaceCfg(), now = Date.now(), qvec = MP.qvec, x = ensureIndex(p);
         const ind = c.memSync === false && scene, sc = scene === 'offline' ? 'off' : 'on';
-        const vis = (x) => !ind || !x.sc || x.sc === 'both' || x.sc === sc;
-        const list = L.filter(vis);
-        const bm = bm25(list, query);
-        let bmMax = 0; Object.keys(bm).forEach((k) => { if (bm[k] > bmMax) bmMax = bm[k]; });
-        const qTags = new Set((query.match(/[\u4e00-\u9fa5A-Za-z0-9]{2,8}/g) || []).map((x) => x.toLowerCase()));
+        const vis = (n) => !ind || !n.sc || n.sc === 'both' || n.sc === sc;
+        const candidates = relatedIds(x, query, 650);
+        vectorIds(x, qvec).forEach((id) => candidates.add(id));
+        x.recent.forEach((id) => candidates.add(id)); x.important.forEach((id) => candidates.add(id));
 
-        const scored = list.map((n) => {
+        // 先通过盒名/标签/摘要及盒内文本选盒，再只展开前三盒。
+        // 归档细节默认不直接参与召回；只有查询明确命中时，每盒补一条最相关的细节。
+        const routed = routeBoxes(x, p, query), selected = new Set(routed.filter((r) => r.score >= 0.08).map((r) => r.b.id));
+        routed.forEach((r) => {
+            if (!selected.has(r.b.id)) return;
+            if (r.b.summaryNodeId) candidates.add(r.b.summaryNodeId);
+            r.b.liveMemoryIds.forEach((id) => candidates.add(id));
+        });
+        const bm = lexicalScores(x, candidates, query);
+        routed.forEach((r) => {
+            if (!selected.has(r.b.id)) return;
+            const ids = new Set(r.b.archivedMemoryIds || []), scores = lexicalScores(x, ids, query);
+            let best = null, bs = 0;
+            ids.forEach((id) => { const s = scores[id] || 0; if (s > bs) { best = id; bs = s; } });
+            if (best) { candidates.add(best); bm[best] = bs; }
+        });
+        let bmMax = 0; Object.keys(bm).forEach((k) => { if (bm[k] > bmMax) bmMax = bm[k]; });
+        const qLower = String(query || '').toLowerCase();
+        const qTags = new Set((query.match(/[\u4e00-\u9fa5A-Za-z0-9]{2,8}/g) || []).map((t) => t.toLowerCase()));
+        const scored = [];
+        candidates.forEach((id) => {
+            const n = x.nodeMap.get(id); if (!n || !vis(n)) return;
+            if (n.archived && (!selected.has(n.eventBoxId) || !(bm[id] > 0))) return;
             const r = ROOM_CFG[fixRoom(n.room)];
-            let vsim = 0;
-            if (n.vec && qvec) vsim = cosine(n.vec, qvec);
+            let vsim = 0; if (n.vec && qvec) vsim = cosine(n.vec, qvec);
             const b = bmMax > 0 ? (bm[n.id] || 0) / bmMax : 0;
             let hybrid = n.vec && qvec ? (0.85 * vsim + 0.15 * b) : b;
-            // 标签/实体命中：用户明确提到的东西，强行加权
-            if ((n.tags || []).some((t) => { const k = String(t).toLowerCase(); return k.length >= 2 && (qTags.has(k) || query.toLowerCase().indexOf(k) >= 0); })) hybrid += 0.18;
+            if ((n.tags || []).some((t) => { const k = String(t).toLowerCase(); return k.length >= 2 && (qTags.has(k) || qLower.indexOf(k) >= 0); })) hybrid += 0.18;
+            if (n.isBoxSummary && selected.has(n.eventBoxId)) hybrid += 0.08;
             const pin = n.pinnedUntil && n.pinnedUntil > now ? 1 : 0;
-
-            // 门槛：有向量时按阈值过滤；没向量时看关键词命中
-            const strong = (n.importance || 0) >= 8 || pin;
+            const strong = (n.importance || 0) >= 8 || pin || (n.isBoxSummary && selected.has(n.eventBoxId));
             if (!strong) {
-                if (n.vec && qvec) { if (vsim < cfg.threshold) return null; }
-                else if (b < 0.12) return null;
+                if (n.vec && qvec) { if (vsim < cfg.threshold && b < 0.16) return; }
+                else if (b < 0.12) return;
             }
-
             const ageH = Math.max(0, (now - (n.lastAccess || n.ts || now)) / HOUR);
-            const recency = Math.pow(0.999, ageH);
-            const imp = effImp(n, now) / 10;
+            const recency = Math.pow(0.999, ageH), imp = effImp(n, now) / 10;
             let [simW, recW, impW] = r.w;
             if (recW > 0 && recency < 0.1) { const re = recW / 2; simW += re; impW += re; recW = 0; }
-            const base = simW * hybrid + recW * recency + impW * imp;
-            return { n: n, score: base + 0.05 * familiarity(n) + (pin ? 0.5 : 0) };
-        }).filter(Boolean).sort((a, b) => b.score - a.score);
-
-        return scored.slice(0, cfg.topK).map((x) => {
-            x.n.accessCount = (x.n.accessCount || 0) + 1;
-            x.n.lastAccess = now;
-            return x.n;
+            const score = simW * hybrid + recW * recency + impW * imp;
+            scored.push({ n: n, score: score + 0.05 * familiarity(n) + (pin ? 0.5 : 0) });
+        });
+        scored.sort((a, b) => b.score - a.score);
+        return scored.slice(0, cfg.topK).map((z) => {
+            z.n.accessCount = (z.n.accessCount || 0) + 1; z.n.lastAccess = now; return z.n;
         });
     }
 
@@ -420,7 +554,7 @@
         if (n.ts) bits.push(ageLabel(n.ts));
         if (n.importance) bits.push('重要性' + n.importance);
         if (n.mood && n.mood !== 'neutral') bits.push(n.mood);
-        return '[' + r.label + (bits.length ? ' · ' + bits.join(' · ') : '') + '] ' + n.content;
+        return '[' + (n.isBoxSummary ? '整合回忆' : n.archived ? '事件细节' : r.label) + (bits.length ? ' · ' + bits.join(' · ') : '') + '] ' + n.content;
     }
     function palaceBlock(c, scene, q) {
         if (!on() || !c) return '';
@@ -484,6 +618,86 @@
         } catch (e) { return null; }
     }
 
+    // ================= 事件盒：渐进归组 + 可重入压缩 =================
+    const boxBusy = {};
+    function boxPrompt(c, b, oldSummary, live) {
+        const lines = live.slice().sort((a, z) => (a.ts || 0) - (z.ts || 0)).map((n) => {
+            const d = new Date(n.ts || Date.now());
+            return '[' + d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + '｜重要性' + (n.importance || 5) + '] ' + n.content;
+        }).join('\n');
+        return '请把下面这些属于同一事件的零散记忆，整合成' + (c.name || '角色') + '第一人称「我」的连贯回忆。用户称为「TA」。\n'
+            + '保留具体人物、地点、动作、时间、转折与感受；去掉重复感慨。关键名词尽量保留，方便以后搜索。目标 350-750 字，信息少时可以更短，不要硬凑。\n'
+            + '同时给事件起一个 5-16 字的名字，并给 3-8 个具体标签。只输出 JSON：{"name":"事件名","content":"连贯回忆","tags":["标签"],"room":"' + ROOMS.join('|') + '","importance":1到10,"mood":"' + MOODS.join('|') + '"}\n\n'
+            + '【事件】' + (b.name || '未命名') + '\n'
+            + (oldSummary ? '【此前已经整合的回忆】\n' + oldSummary + '\n\n【后来新增】\n' : '【零散记忆】\n') + lines;
+    }
+    async function compressBoxes(charId, force, max) {
+        if (!on() || !API_KEY || boxBusy[charId]) return 0;
+        const first = getChar(charId); if (!first) return 0;
+        boxBusy[charId] = 1; let done = 0;
+        try {
+            let candidates = palaceOf(first).boxes.filter((b) => b.liveMemoryIds.length >= (force ? 1 : BOX_LIVE_COMPRESS));
+            if (!candidates.length) {
+                save(charId, (cc) => migrateLegacy(palaceOf(cc), force ? 4 : 2));
+                const c = getChar(charId); candidates = c ? palaceOf(c).boxes.filter((b) => b.liveMemoryIds.length >= (force ? 1 : BOX_LIVE_COMPRESS)) : [];
+            }
+            candidates.sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
+            for (const target of candidates.slice(0, max || 1)) {
+                const c = getChar(charId); if (!c) break;
+                const p = palaceOf(c), b = boxOf(p, target.id); if (!b) continue;
+                const live = b.liveMemoryIds.map((id) => p.nodes.find((n) => n.id === id)).filter((n) => n && !n.archived);
+                if (!live.length) continue;
+                const old = b.summaryNodeId ? p.nodes.find((n) => n.id === b.summaryNodeId) : null;
+                const signature = b.liveMemoryIds.slice().sort().join(',') + '|' + (b.compressionCount || 0);
+                let result = null;
+                try {
+                    const out = await chatCompletion([
+                        { role: 'system', content: '你是长期记忆编辑，只输出合法 JSON，不输出解释。' },
+                        { role: 'user', content: boxPrompt(c, b, old && old.content, live) }
+                    ], 0.35);
+                    const o = parseJSONLoose(out); if (o && String(o.content || '').trim()) result = o;
+                } catch (e) {}
+                if (!result) continue; // 失败时活节点原样保留，下一次可以安全重试
+                let summaryId = null, applied = false;
+                save(charId, (cc) => {
+                    const pp = palaceOf(cc), bb = boxOf(pp, target.id); if (!bb) return;
+                    const nowSig = bb.liveMemoryIds.slice().sort().join(',') + '|' + (bb.compressionCount || 0);
+                    if (nowSig !== signature) return; // 压缩期间来了新记忆，不覆盖新状态
+                    const now = Date.now();
+                    let sn = bb.summaryNodeId ? pp.nodes.find((n) => n.id === bb.summaryNodeId) : null;
+                    if (!sn) {
+                        sn = addNode(pp, { content: result.content, room: result.room || live[0].room, tags: result.tags, importance: result.importance || 7,
+                            mood: result.mood, ts: now, src: 'event_box', isBoxSummary: true });
+                        bb.summaryNodeId = sn.id; sn.eventBoxId = bb.id;
+                    } else {
+                        sn.content = String(result.content).trim(); sn.tags = Array.isArray(result.tags) ? result.tags.slice(0, 12).map((t) => clip(t, 16)) : sn.tags;
+                        sn.room = fixRoom(result.room || sn.room); sn.importance = Math.max(1, Math.min(10, parseInt(result.importance, 10) || sn.importance || 7));
+                        sn.mood = MOODS.indexOf(result.mood) >= 0 ? result.mood : sn.mood; sn.ts = now; sn.vec = null; sn.archived = false; sn.isBoxSummary = true;
+                        IDX.delete(pp);
+                    }
+                    bb.name = clip(result.name || bb.name, 24); bb.tags = (Array.isArray(result.tags) ? result.tags : bb.tags).slice(0, 10);
+                    bb.liveMemoryIds.forEach((id) => {
+                        const n = pp.nodes.find((z) => z.id === id); if (!n) return;
+                        n.archived = true; n.archivedAt = now;
+                        if (bb.archivedMemoryIds.indexOf(id) < 0) bb.archivedMemoryIds.push(id);
+                    });
+                    bb.liveMemoryIds = []; bb.compressionCount = (bb.compressionCount || 0) + 1; bb.lastCompressedAt = now; bb.updatedAt = now;
+                    sealIfFull(pp, bb); summaryId = sn.id; applied = true;
+                    pushLog(pp, { what: '事件盒', box: bb.name, compressed: live.length, sealed: bb.sealed });
+                });
+                if (!applied) continue;
+                done++;
+                if (embedReady() && summaryId) {
+                    const sn = palaceOf(getChar(charId)).nodes.find((n) => n.id === summaryId);
+                    const v = sn ? await embed(sn.content) : null;
+                    if (v) save(charId, (cc) => { const n = palaceOf(cc).nodes.find((z) => z.id === summaryId); if (n) n.vec = v; });
+                }
+            }
+        } finally { boxBusy[charId] = 0; }
+        try { paintPalace(); } catch (e) {}
+        return done;
+    }
+
     // ================= 消化流水线 =================
     const busy = {}, failAt = {};
     const EVERY_N = () => { try { return Math.max(8, (window.XFloor ? XFloor.every() : 4) * 4); } catch (e) { return 16; } };
@@ -513,7 +727,7 @@
                     const pp = palaceOf(cc);
                     arr.forEach((it) => {
                         const content = clip(it && it.content, 420);
-                        if (!content || isDup(pp, content)) return;
+                        if (!content || findDup(pp, content)) return;
                         let ts = Date.now();
                         if (it.date && /^\d{4}-\d{2}-\d{2}$/.test(String(it.date))) {
                             const dd = new Date(it.date + 'T00:00:00'); if (!isNaN(dd)) ts = dd.getTime();
@@ -543,7 +757,7 @@
                 if (embedReady()) {
                     const cc = getChar(charId); if (!cc) break;
                     const p2n = palaceOf(cc);
-                    const pend = p2n.nodes.filter((n) => !n.vec).slice(-20);
+                    const pend = p2n.nodes.filter((n) => !n.vec && !n.archived).slice(-20);
                     if (pend.length) {
                         const vs = [];
                         for (const n of pend) { const v = await embed(n.content); if (v) vs.push([n.id, v]); }
@@ -553,6 +767,7 @@
                 if (end >= H.length) break;
             }
             try { await updatePlates(charId, false); } catch (e) {}
+            try { await compressBoxes(charId, false, 1); } catch (e) {}
         } catch (e) { failAt[charId] = Date.now(); }
         busy[charId] = 0;
         try { paintPalace(); } catch (e) {}
@@ -567,7 +782,7 @@
         let node = null;
         save(charId, (cc) => {
             const p = palaceOf(cc);
-            if (isDup(p, content)) { node = p.nodes.find((x) => jac(grams(x.content), grams(content)) >= 0.62); return; }
+            const dup = findDup(p, content); if (dup) { node = dup; return; }
             node = addNode(p, {
                 content: content, room: opt.room || 'bedroom', tags: opt.tags,
                 importance: opt.importance || 6, mood: opt.mood || 'happy',
@@ -627,8 +842,9 @@
             const c = getChar(id); if (!c) return;
             const p = palaceOf(c);
             const pending = (c.chatHistory || []).length - (p.upTo || 0);
-            if (pending >= 6) await digest(id, false);
-            else if (Date.now() - (p.consTs || 0) > 30 * 60000) {
+            const didDigest = pending >= 6;
+            if (didDigest) await digest(id, false);
+            if (Date.now() - (p.consTs || 0) > 30 * 60000) {
                 let dirty = false;
                 save(id, (cc) => {
                     const pp = palaceOf(cc);
@@ -639,6 +855,7 @@
                 });
                 if (dirty) try { paintPalace(); } catch (e) {}
                 try { await updatePlates(id, false); } catch (e) {}
+                if (!didDigest) try { await compressBoxes(id, false, 1); } catch (e) {}
             }
         } catch (e) {} finally { busy.__t = 0; }
     }
@@ -658,8 +875,9 @@
         const c = getChar(viewChar); if (!c) { box.innerHTML = '<div class="stg-empty">没有这个角色</div>'; return; }
         const p = palaceOf(c), L = p.nodes, now = Date.now();
         const pend = Math.max(0, (c.chatHistory || []).length - (p.upTo || 0));
-        const tabs = [['plate', '铭牌'], ['mem', '记忆'], ['ant', '约定'], ['log', '整理记录']];
-        let h = '<p class="hint-line">' + esc(c.name) + ' · 记忆 ' + L.length + ' 条 · 待整理 ' + pend + ' 楼'
+        const tabs = [['plate', '铭牌'], ['mem', '记忆'], ['box', '事件盒'], ['ant', '约定'], ['log', '整理记录']];
+        const archivedN = L.filter((n) => n.archived).length;
+        let h = '<p class="hint-line">' + esc(c.name) + ' · 记忆 ' + L.length + ' 条 · 事件盒 ' + p.boxes.length + ' 个 · 已归档 ' + archivedN + ' 条 · 待整理 ' + pend + ' 楼'
             + (busy[c.id] ? ' · 正在整理…' : '') + '</p>';
         h += '<div style="display:flex;gap:6px;margin:2px 0 8px">'
             + tabs.map(([k, t]) => '<button class="ghost" data-tab="' + k + '"' + (viewTab === k ? ' style="font-weight:bold"' : '') + '>' + t + '</button>').join('')
@@ -683,15 +901,27 @@
                 + '<button class="ghost" data-room="all"' + (viewRoom === 'all' ? ' style="font-weight:bold"' : '') + '>全部(' + L.length + ')</button>'
                 + ROOMS.map((r) => '<button class="ghost" data-room="' + r + '"' + (viewRoom === r ? ' style="font-weight:bold"' : '') + '>' + ROOM_CFG[r].label + '(' + counts[r] + ')</button>').join('')
                 + '</div>';
-            const list = (viewRoom === 'all' ? L : L.filter((x) => x.room === viewRoom)).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+            const allList = (viewRoom === 'all' ? L : L.filter((x) => x.room === viewRoom)).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+            const list = allList.slice(0, 120);
+            if (allList.length > list.length) h += '<p class="hint-line">只显示最近 120 条，检索和事件盒整理仍覆盖全部 ' + allList.length + ' 条。</p>';
             h += '<div class="cell-group">' + (list.length ? list.map((n) => {
                 const r = ROOM_CFG[fixRoom(n.room)];
                 return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">[' + r.label + '] '
                     + (n.mood && n.mood !== 'neutral' ? n.mood + ' · ' : '') + (n.importance ? '重要性' + n.importance + ' · ' : '')
-                    + ageLabel(n.ts) + (n.pinnedUntil && n.pinnedUntil > now ? ' · 📌' : '') + (n.src === 'game' ? ' · 一起玩' : '') + (n.vec ? '' : ' · 未向量化')
+                    + ageLabel(n.ts) + (n.isBoxSummary ? ' · 整合回忆' : n.archived ? ' · 已归档原文' : '') + (n.pinnedUntil && n.pinnedUntil > now ? ' · 📌' : '') + (n.src === 'game' ? ' · 一起玩' : '') + (n.vec ? '' : ' · 未向量化')
                     + '</div><div style="margin-top:2px;white-space:pre-wrap">' + esc(n.content) + '</div>'
                     + '<div style="margin-top:4px"><button class="ghost" data-del="' + esc(n.id) + '">删除</button></div></div>';
             }).join('') : '<div class="stg-empty">这个房间还没有记忆。</div>') + '</div>';
+        } else if (viewTab === 'box') {
+            const boxes = p.boxes.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+            h += '<p class="hint-line">同一事件的碎片攒到 4 条会自动整合；原文只归档、不删除。旧记忆每次少量归组，避免突然产生大量模型请求。</p>';
+            h += '<div class="cell-group">' + (boxes.length ? boxes.slice(0, 80).map((b) => {
+                const sum = b.summaryNodeId ? p.nodes.find((n) => n.id === b.summaryNodeId) : null;
+                return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">'
+                    + (b.sealed ? '已封盒 · ' : '进行中 · ') + '活节点 ' + b.liveMemoryIds.length + ' · 原文 ' + b.archivedMemoryIds.length + ' · 整合 ' + (b.compressionCount || 0) + ' 次</div>'
+                    + '<div style="margin-top:3px"><b>' + esc(b.name) + '</b></div>'
+                    + (sum ? '<div style="margin-top:4px;white-space:pre-wrap">' + esc(sum.content) + '</div>' : '<div style="margin-top:4px;color:var(--text-sub)">等待自动整合，原始记忆保持可检索。</div>') + '</div>';
+            }).join('') : '<div class="stg-empty">还没有事件盒。相同话题的新记忆会自动关联；也可以点下方按钮分批整理旧记忆。</div>') + '</div>';
         } else if (viewTab === 'ant') {
             const ants = p.ants.slice().sort((a, b) => (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1) || (a.dueAt || 9e15) - (b.dueAt || 9e15));
             h += '<div class="cell-group">' + (ants.length ? ants.map((a) => {
@@ -709,6 +939,8 @@
                 if (l.promoted) bits.push('晋升 ' + l.promoted);
                 if (l.evicted) bits.push('沉入阁楼 ' + l.evicted);
                 if (l.anchored) bits.push('成锚点 ' + l.anchored);
+                if (l.compressed) bits.push('整合 ' + l.compressed + ' 条' + (l.box ? '到「' + l.box + '」' : ''));
+                if (l.sealed) bits.push('事件盒已封存');
                 if (l.rooms) bits.push('重写 ' + l.rooms.length + ' 块铭牌');
                 return '<div class="cell-item" style="display:block;cursor:default"><div style="font-size:12px;color:var(--text-sub)">' + ageLabel(l.ts) + ' · ' + esc(l.what) + '</div><div>' + esc(bits.join('，') || '没有变化') + '</div></div>';
             }).join('') : '<div class="stg-empty">还没有整理记录。</div>') + '</div>';
@@ -718,6 +950,7 @@
             + '<button class="ghost" data-a="now">立即整理</button>'
             + '<button class="ghost" data-a="plate">重写铭牌</button>'
             + '<button class="ghost" data-a="add">手动加一条</button>'
+            + '<button class="ghost" data-a="boxes">整理事件盒</button>'
             + '<button class="ghost" data-a="vec">补向量</button>'
             + '<button class="ghost" data-a="clr">清空宫殿</button></div>'
             + '<p class="hint-line">全自动：聊几轮就会自己消化、自己晋升、自己更新铭牌。铭牌会一直带在提示词里，所以 TA 不会忘掉你是谁。</p>';
@@ -739,7 +972,14 @@
         }
         if (t.dataset && t.dataset.del) {
             if (!(await uiConfirm('删除这条记忆？'))) return;
-            save(viewChar, (cc) => { const p = palaceOf(cc); p.nodes = p.nodes.filter((x) => x.id !== t.dataset.del); });
+            save(viewChar, (cc) => {
+                const p = palaceOf(cc), id = t.dataset.del;
+                p.nodes = p.nodes.filter((x) => x.id !== id);
+                p.boxes.forEach((b) => {
+                    b.liveMemoryIds = b.liveMemoryIds.filter((x) => x !== id); b.archivedMemoryIds = b.archivedMemoryIds.filter((x) => x !== id);
+                    if (b.summaryNodeId === id) b.summaryNodeId = null;
+                });
+            });
             paintPalace(); return;
         }
         if (t.dataset && t.dataset.ant) {
@@ -755,6 +995,13 @@
         const a = t.dataset && t.dataset.a; if (!a) return;
         if (a === 'now') { t.disabled = true; t.textContent = '整理中…'; const n = await digest(viewChar, true); uiAlert(n ? '整理好了，新增 ' + n + ' 条' : '暂时没有新内容可整理', 1800); paintPalace(); return; }
         if (a === 'plate') { t.disabled = true; t.textContent = '重写中…'; const n = await updatePlates(viewChar, true); uiAlert(n ? '重写了 ' + n + ' 块铭牌' : '还没有足够的材料', 1800); paintPalace(); return; }
+        if (a === 'boxes') {
+            if (!API_KEY) { uiAlert('先配置聊天模型，事件盒需要它来整合回忆'); return; }
+            t.disabled = true; t.textContent = '整合中…';
+            save(viewChar, (cc) => migrateLegacy(palaceOf(cc), 4));
+            const n = await compressBoxes(viewChar, true, 3);
+            uiAlert(n ? '整合了 ' + n + ' 个事件盒，原文已保留' : '这次没有可整合的盒子；有共同标签的旧记忆会分批归组', 2200); paintPalace(); return;
+        }
         if (a === 'add') {
             const v = await uiPrompt('加一条记忆（第一人称「我」视角）：', '');
             if (!v || !String(v).trim()) return;
@@ -764,14 +1011,14 @@
         }
         if (a === 'clr') {
             if (!(await uiConfirm('清空这个角色的整个记忆宫殿？聊天记录和其他记忆不受影响。', { ok: '清空' }))) return;
-            save(viewChar, (cc) => { cc.palace = { nodes: [], seq: 0, upTo: (cc.chatHistory || []).length, plates: {}, ants: [], log: [] }; });
+            save(viewChar, (cc) => { cc.palace = { nodes: [], boxes: [], boxSeq: 0, seq: 0, upTo: (cc.chatHistory || []).length, plates: {}, ants: [], log: [] }; });
             paintPalace(); return;
         }
         if (a === 'vec') {
             if (!embedReady()) { uiAlert('先在设置里配好向量模型（地址 / Key / 模型名）'); return; }
             t.disabled = true; t.textContent = '向量化中…';
             const cc = getChar(viewChar); if (!cc) return;
-            const pend = palaceOf(cc).nodes.filter((n) => !n.vec);
+            const pend = palaceOf(cc).nodes.filter((n) => !n.vec && !n.archived).slice(0, 60);
             const vs = [];
             for (const n of pend) { const v = await embed(n.content); if (v) vs.push([n.id, v]); }
             if (vs.length) save(viewChar, (cx) => { const p = palaceOf(cx), m = {}; vs.forEach(([id, v]) => { m[id] = v; }); p.nodes.forEach((n) => { if (m[n.id]) n.vec = m[n.id]; }); });
@@ -791,7 +1038,7 @@
     function buildEntry() {
         const anchor = $('mpEntry') || $('memStatus'); if (!anchor || $('palaceEntry')) return;
         const d = document.createElement('div'); d.id = 'palaceEntry'; d.className = 'cell-group'; d.style.marginTop = '10px';
-        d.innerHTML = '<div class="cell-item" style="cursor:pointer"><span>记忆宫殿（长期记忆 · 铭牌）</span><span class="cell-arrow">›</span></div>';
+        d.innerHTML = '<div class="cell-item" style="cursor:pointer"><span>记忆宫殿（铭牌 · 事件盒 · 长期记忆）</span><span class="cell-arrow">›</span></div>';
         d.firstChild.onclick = () => window.openPalace();
         anchor.insertAdjacentElement('afterend', d);
     }
@@ -802,6 +1049,7 @@
     window.MemPalace = {
         digest: digest, remember: remember, recall: recall, palaceBlock: palaceBlock,
         palaceCfg: palaceCfg, embed: embed, cosine: cosine, cacheQuery: cacheQuery,
-        updatePlates: updatePlates, consolidate: consolidate, palaceOf: palaceOf
+        updatePlates: updatePlates, consolidate: consolidate, palaceOf: palaceOf,
+        compressBoxes: compressBoxes, migrateLegacy: migrateLegacy
     };
 })();
