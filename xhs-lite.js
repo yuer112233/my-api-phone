@@ -19,9 +19,14 @@
 
     const g = (k, d) => { try { const v = store.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
     function cfg() {
+        let cookie = String(g('xhsLiteCookie', '') || '').trim();
+        if (!cookie) {   // 旧版存在 App 里的 Cookie 自动搬过来，不用重贴
+            const old = String(g('xhsCookie', '') || '').trim();
+            if (old) { cookie = old; try { store.setItem('xhsLiteCookie', old); } catch (e) {} }
+        }
         return {
             url: String(g('xhsLiteUrl', DEFAULT_URL) || DEFAULT_URL).trim().replace(/\/+$/, ''),
-            cookie: String(g('xhsLiteCookie', '') || '').trim(),
+            cookie: cookie,
             on: g('xhsLiteOn', '1') !== '0'
         };
     }
