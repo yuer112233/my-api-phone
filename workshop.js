@@ -196,13 +196,10 @@
             let v = $('mkViewer');
             if (!v) {
                 v = document.createElement('div'); v.id = 'mkViewer'; v.className = 'mk-viewer hidden';
-                v.innerHTML = '<div class="mk-vbar"><button type="button" id="mkVBack">‹ 返回</button><span id="mkVTitle"></span><b class="mk-vsp"></b>'
-                    + '<button type="button" id="mkVChar">邀请角色</button></div>'
-                    + '<iframe id="mkVFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>'
-                    + '<div id="mkVLayer" class="mk-vlayer hidden"></div>';
+                v.innerHTML = '<div class="mk-vbar"><button type="button" id="mkVBack">‹ 返回</button><span id="mkVTitle"></span><b class="mk-vsp"></b></div>'
+                    + '<iframe id="mkVFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>';
                 (document.querySelector('.phone') || document.body).appendChild(v);
                 $('mkVBack').onclick = viewerBack;
-                $('mkVChar').onclick = () => { pickChar().then(c => { updateVBar(); if (c) vLayerSay(); }); };
             }
             const d = $('desktop');
             vFrom = (d && d.classList.contains('hidden')) ? 'workshop' : 'desk';
@@ -213,7 +210,6 @@
             if (ac) v.style.setProperty('--mk-accent', ac); else v.style.removeProperty('--mk-accent');
             $('mkVFrame').srcdoc = prep(html, vAppId);
             v.classList.remove('hidden');
-            updateVBar();
             backArmed = true;
             try { history.pushState({ mkV: 1 }, ''); } catch (e) { backArmed = false; }
         } catch (e) { notice('预览出错：' + ((e && e.message) || e)); }
@@ -293,36 +289,6 @@
         const c = invitedChar(); if (!c) return null;
         return { id: c.id, name: c.name || 'TA', invited: !!invitedId() };
     }
-    function updateVBar() {
-        const b = $('mkVChar'); if (!b) return;
-        const c = invitedChar();
-        b.textContent = c ? ('👤 ' + (c.name || 'TA')) : '邀请角色';
-        vLayerShow();
-    }
-    function vLayerShow() {
-        const v = $('mkVLayer'); if (!v) return;
-        const c = invitedChar();
-        if (!c) { v.classList.add('hidden'); v.innerHTML = ''; v.dataset.cid = ''; return; }
-        v.classList.remove('hidden');
-        if (v.dataset.cid === c.id && $('mkVLSay')) return;
-        v.dataset.cid = c.id;
-        v.innerHTML = '<div class="mk-vl-head"><b>' + esc(c.name || 'TA') + '</b><button type="button" id="mkVLSay">让 TA 说一句</button></div><div class="mk-vl-txt" id="mkVLTxt"></div>';
-        $('mkVLSay').onclick = vLayerSay;
-    }
-    function vLayerSay() {
-        const c = invitedChar(); if (!c) return;
-        const txt = $('mkVLTxt'), b = $('mkVLSay');
-        const title = (($('mkVTitle') && $('mkVTitle').textContent) || '这个小应用').trim();
-        if (txt) txt.textContent = 'TA 正在想…';
-        if (b) b.disabled = true;
-        callPersona(c.id, '你正和 TA 一起玩「' + title + '」。说一句符合你人设的话：可以点评、加油、调侃或撒娇，40 字以内，口语。只输出这句话。', 0.95)
-            .then(t => {
-                const s = String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
-                if (txt) txt.textContent = s || '……';
-            })
-            .catch(() => { if (txt) txt.textContent = '这次没说出来，再试一次？'; })
-            .then(() => { if (b) b.disabled = false; });
-    }
     function pickChar() {
         return new Promise(res => {
             let cs = []; try { cs = getChars(); } catch (e) { }
@@ -378,7 +344,7 @@
         const o = kinObj(id);
         let out = null;
         if (cmd === 'kchar') { kinReply(win, rid, charInfo()); return; }
-        if (cmd === 'kinvite') { pickChar().then(() => { updateVBar(); kinReply(win, rid, charInfo()); }); return; }
+        if (cmd === 'kinvite') { pickChar().then(() => { kinReply(win, rid, charInfo()); }); return; }
         if (cmd === 'kask') { appAsk(a).then(t => kinReply(win, rid, t)); return; }
         if (cmd === 'kremember') { appRemember(a).then(ok => kinReply(win, rid, ok)); return; }
         if (cmd === 'kplayed') { appPlayed(a).then(ok => kinReply(win, rid, ok)); return; }

@@ -216,20 +216,3 @@
 .mk-vbar button { border: none; background: none; cursor: pointer; font-size: 15px; font-weight: 400; color: var(--accent-text, var(--theme-color)); padding: 6px 4px; }
 .mk-vsp { flex: 0 0 42px !important; }
 #mkVFrame { flex: 1; width: 100%; border: none; background: #fff; display: block; }
-#mkVChar { flex: 0 0 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px !important; }
-.mk-vlayer {
-    flex: none; margin: 8px 10px 0; padding: 9px 11px; border-radius: 14px;
-    background: color-mix(in srgb, var(--mk-accent) 12%, var(--card-bg));
-    border: .5px solid color-mix(in srgb, var(--mk-accent) 28%, transparent);
-    font-size: 13px; line-height: 1.6; color: var(--text-main, #222);
-}
-.mk-vlayer.hidden { display: none; }
-.mk-vl-head { display: flex; align-items: center; gap: 8px; }
-.mk-vl-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mk-accent); font-size: 13px; }
-.mk-vl-head button {
-    border: .5px solid color-mix(in srgb, var(--mk-accent) 45%, transparent); background: transparent;
-    border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; color: var(--mk-accent); cursor: pointer;
-}
-.mk-vl-head button:disabled { opacity: .55; }
-.mk-vl-txt { margin-top: 4px; white-space: pre-wrap; word-break: break-word; }
-.mk-vl-txt:empty { display: none; }
