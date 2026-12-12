@@ -881,20 +881,40 @@
         if (!API_KEY) { uiAlert('先在设置里配置 API Key，批量分类需要模型'); return; }
         const c = getChar(charId); if (!c) return;
         const pick = await uiChoose('批量导入记忆', [
-            { t: '粘贴一段文字', v: 'paste' }, { t: '从文件导入（txt / md / json）', v: 'file' }]);
+            { label: '粘贴一段文字', v: 'paste' }, { label: '从文件导入（txt / md / json，可多选）', v: 'file', primary: true }]);
         if (!pick) return;
         let raw = '';
         if (pick === 'file') {
-            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,.json,text/plain';
-            const f = await new Promise((res) => { inp.onchange = () => res(inp.files && inp.files[0]); inp.click(); setTimeout(() => res(null), 60000); });
-            if (!f) return;
-            if (f.size > 500 * 1024) { uiAlert('文件太大（上限 500KB）'); return; }
-            raw = await f.text();
+            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,.json,text/plain'; inp.multiple = true;
+            const files = await new Promise((res) => { inp.onchange = () => res(Array.from(inp.files || [])); inp.click(); setTimeout(() => res([]), 120000); });
+            if (!files.length) return;
+            const total = files.reduce((s, f) => s + f.size, 0);
+            if (total > 5 * 1024 * 1024) { uiAlert('文件总大小超过 5MB，请分批导入'); return; }
+            const parts = [];
+            for (const f of files) parts.push('【文件：' + f.name + '】\n' + await f.text());
+            raw = parts.join('\n\n');
         } else {
-            raw = await uiPrompt('把要整理的内容粘贴进来（几千字也可以，我会自动分类）：', '');
+            raw = await uiPrompt('把要整理的内容粘贴进来（几千字也可以，我会自动分类）：', '', { multi: true, placeholder: '支持粘贴整段聊天记录、多行文本' });
             if (!raw) return;
         }
         raw = String(raw || '').trim(); if (!raw) return;
+        // JSON 聊天记录（如导出的 [{role/user/assistant/name, content}...] 或 SillyTavern 风格）先摊平成 "说话人: 内容" 行
+        if (raw.charAt(0) === '[' || raw.charAt(0) === '{') {
+            try {
+                const j = JSON.parse(raw);
+                const flat = [];
+                const walk = (arr) => arr.forEach((m) => {
+                    if (!m) return;
+                    if (Array.isArray(m)) return walk(m);
+                    if (typeof m === 'string') return flat.push(m);
+                    const who = m.name || m.role || m.sender || '';
+                    const txt = m.content || m.text || m.message || m.mes || '';
+                    if (txt) flat.push((who ? who + ': ' : '') + (typeof txt === 'string' ? txt : JSON.stringify(txt)));
+                });
+                walk(Array.isArray(j) ? j : [j]);
+                if (flat.length > 2) raw = flat.join('\n');
+            } catch (e) { /* 不是合法 JSON 就按纯文本走 */ }
+        }
         const lines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
         const toastMsg = notice ? null : null; // 进度走 uiAlert
         // 分批：每批最多 60 行 / 6000 字，让模型分类
@@ -917,6 +937,7 @@
                 if (!r.ok) throw await apiFail(r, '记忆分类');
                 const j = await apiJson(r);
                 const txt = j.choices[0].message.content || '';
+                uiAlert('正在导入记忆…第 ' + (i + 1) + '/' + batches.length + ' 批', 2500);
                 let arr = null;
                 try { arr = JSON.parse(txt); } catch (e) {
                     const m = txt.match(/\[[\s\S]*\]/); if (m) { try { arr = JSON.parse(m[0]); } catch (e2) {} }
