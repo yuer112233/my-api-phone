@@ -754,7 +754,7 @@ setTimeout(() => {
 }, 500);
 
 // ---------- 6. 界面切换 ----------
-const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio'];
+const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio', 'music', 'taPhone'];
 
 function openApp(appName, fromPop) {
     document.getElementById('desktop').classList.add('hidden');
@@ -4066,7 +4066,7 @@ function refreshMcp() {
 function setMcpTab(tab) {
     mcpTab = tab;
     document.querySelectorAll('#mcpSeg button').forEach(b => b.classList.toggle('on', b.getAttribute('data-tab') === tab));
-    ['State', 'Diary', 'Cart', 'Notes', 'Miss', 'Plan', 'Care', 'Days', 'Vow', 'Mail', 'Peek', 'Together'].forEach(n => {
+    ['State', 'Diary', 'Cart', 'Notes', 'Miss', 'Plan', 'Care', 'Days', 'Vow', 'Mail', 'Peek'].forEach(n => {
         const p = $('mcpPane' + n);
         if (p) p.classList.toggle('hidden', n.toLowerCase() !== tab);
     });
@@ -4080,7 +4080,6 @@ function setMcpTab(tab) {
     if (tab === 'days') renderDays();
     if (tab === 'vow') renderVows();
     if (tab === 'mail') renderMail();
-    if (tab === 'together' && window.renderTogether) window.renderTogether();
     if (tab === 'peek') { renderPeek(); fetchWeather(false).then(() => { if (mcpTab === 'peek') renderPeek(); }); }
 }
 on('mcpSeg', 'click', (e) => { const b = e.target.closest('button[data-tab]'); if (b) setMcpTab(b.getAttribute('data-tab')); });
@@ -5531,11 +5530,13 @@ const HOME_APPS = [
     { id: 'period', name: '经期', cls: 'period-icon', face: '(◍•ᴗ•◍)', go: () => openApp('period') },
     { id: 'toolkit', name: '生活', cls: 'toolkit-icon', face: '(ง˘ω˘)ว', go: () => openApp('toolkit') },
     { id: 'radio', name: '深夜电台', cls: 'radio-icon', face: '( ˘ ³˘)', go: () => openApp('radio') },
+    { id: 'music', name: '音乐', cls: 'music-icon', face: '( ˘ ³˘)', go: () => (window.MusicApp ? window.MusicApp.open() : openApp('music')) },
+    { id: 'taPhone', name: '查手机', cls: 'taphone-icon', face: '(◕‿◕)', go: () => (window.TaPhone ? window.TaPhone.open() : openApp('taPhone')) },
     { id: 'worldbook', name: '世界书', cls: 'worldbook-icon', face: '(◕ᴗ◕✿)', go: () => openWorldbook('home') },
     { id: 'theme', name: '主题', cls: 'theme-icon', face: '(灬╹ω╹灬)', go: () => openApp('theme') },
     { id: 'settings', name: '设置', cls: 'settings-icon', face: '(・ω・)ゞ', go: () => openApp('settings') }
 ];
-const HOME_WIDGETS = { us: '我们', weather: '天气', music: '一起听', cal: '月历', clock: '时钟', status: 'TA的状态', anni: '纪念日', pet: '小窝宠物', streak: '打卡', note: '便签', photo: '照片', stack: '照片堆叠', custom: '自定义组件', art_title: '花体标题', art_div: '颜文字分割线', art_post: '明信片卡', art_glass: '毛玻璃信息卡', art_wall: '挂夹拍立得墙', fx_plan: '今日手账', fx_days: '倒数日卡' };
+const HOME_WIDGETS = { us: '我们', weather: '天气', music: '音乐', cal: '月历', clock: '时钟', status: 'TA的状态', anni: '纪念日', pet: '小窝宠物', streak: '打卡', note: '便签', photo: '照片', stack: '照片堆叠', custom: '自定义组件', art_title: '花体标题', art_div: '颜文字分割线', art_post: '明信片卡', art_glass: '毛玻璃信息卡', art_wall: '挂夹拍立得墙', fx_plan: '今日手账', fx_days: '倒数日卡' };
 // 软糯风格用的线条图标（原创，viewBox 24）
 const GLYPH = {
     tarot: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M7 7l10 10M17 7L7 17"/><path d="M12 7.5l2 4.5-2 4.5-2-4.5z"/>',
@@ -5571,7 +5572,7 @@ function wxGlyph(code) {
 }
 function homeStyleOf(kind) { return store.getItem(kind === 'icon' ? 'homeIconStyle' : 'homeWidgetStyle') || 'glass'; }
 // 第一页（情侣卡片 + 常用 12 个）；其余应用默认放第二页。按应用 id 判断，和脚本加载先后无关
-const HOME_PAGE0 = ['tarot', 'takeout', 'shopping', 'nest', 'homeland', 'games', 'period', 'toolkit', 'worldbook', 'theme', 'memo', 'album'];
+const HOME_PAGE0 = ['tarot', 'takeout', 'shopping', 'nest', 'homeland', 'games', 'period', 'toolkit', 'worldbook', 'theme', 'music', 'taPhone'];
 const HOME_GONE = ['flight', 'swap']; // 已并进「心动小游戏」/「TA的生活 → 查岗」，桌面不再单独放图标
 const homePageOfApp = (id) => HOME_PAGE0.indexOf(id) >= 0 ? 0 : 1;
 function homeDefault() {
@@ -5631,8 +5632,8 @@ function widgetHtml(w) {
         body = '<i class="us-tape"></i><div class="us-row"><span class="us-av">' + myAvatarInner() + '</span>' + knot + '<span class="us-av">' + (c ? charAvatarInner(c) : DEFAV()) + '</span></div>' +
             (c ? (days ? '<div class="us-days"><small>在一起第</small><b>' + days + '</b><small>天</small></div>' : '<div class="us-days us-set"><small>点我设置在一起的日子</small></div>') + '<div class="us-line">' + escapeHtml(c.name) + (act ? ' 此刻：' + escapeHtml(act) : ' · ' + escapeHtml(timeSlot().hint)) + '</div>' : '<div class="us-line">先去通讯录创建一个角色</div>');
     } else if (w.kind === 'music') {
-        const n = window.tgNow ? window.tgNow() : null, on = !!(n && n.title);
-        body = '<div class="mu-disc' + (n && n.playing ? ' spin' : '') + '"><i></i></div><div class="mu-t">' + (on ? '《' + escapeHtml(n.title) + '》' : '一起听 / 看') + '</div><div class="mu-s">' + (on ? (n.playing ? 'TA 陪着你' : '已暂停') : '点我选首歌') + '</div>';
+        const n = (window.musicNow ? window.musicNow() : (window.tgNow ? window.tgNow() : null)), on = !!(n && n.title);
+        body = '<div class="mu-disc' + (n && n.playing ? ' spin' : '') + '"><i></i></div><div class="mu-t">' + (on ? '《' + escapeHtml(n.title) + '》' : '音乐') + '</div><div class="mu-s">' + (on ? (n.playing ? 'TA 陪着你' : '已暂停') : '点我去听歌') + '</div>';
     } else if (w.kind === 'clock') {
         const wd = ['日', '一', '二', '三', '四', '五', '六'][d.getDay()]; let sub = '';
         if (c) { const L = lifeOf(c); if (L.plan && L.plan.date === todayStr()) { const cur = currentPlanItem(L.plan); if (cur) sub = escapeHtml(c.name) + ' 此刻：' + escapeHtml(cur.e); } }
@@ -5699,7 +5700,7 @@ function homeClick(e) {
     if (it.kind === 'stack') { if (window.PSTACK) window.PSTACK.click(it, e); return; }
     if (it.kind === 'custom') { if (window.CW) window.CW.click(it, e); return; }
     if (it.kind === 'us') { const id = getActiveCharId(), c = id ? getChar(id) : null; if (!c) { openApp('chat'); return; } const L0 = lifeOf(c); if (L0.days.some(d => /在一起/.test(d.name))) { openApp('mcp'); setMcpTab('days'); } else uiPrompt('你们在一起的日子（格式 2025-02-14）：', '').then(v => { if (v === null) return; v = v.trim(); if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(v)) { uiAlert('格式不对，像 2025-02-14 这样写'); return; } const p = v.split('-'); lifeUpdate(id, l => { l.days.push({ id: lifeId(), name: '在一起', date: p[0] + '-' + pad2(+p[1]) + '-' + pad2(+p[2]), yearly: false }); }); renderHome(); }); return; }
-    if (it.kind === 'music') { openApp('mcp'); setMcpTab('together'); return; }
+    if (it.kind === 'music') { if (window.MusicApp) window.MusicApp.open(); else openApp('music'); return; }
     if (it.kind === 'status') openApp('mcp'); else if (it.kind === 'anni') { openApp('mcp'); setMcpTab('days'); } else if (it.kind === 'streak') { openApp('mcp'); setMcpTab('care'); }
     else if (it.kind === 'pet') openApp('nest'); else if (it.kind === 'clock') { openApp('mcp'); setMcpTab('plan'); } else if (it.kind === 'cal') { openApp('mcp'); setMcpTab('days'); } else if (it.kind === 'weather') { openApp('mcp'); setMcpTab('peek'); }
     else if (it.kind === 'note') uiPrompt('便签内容：', it.data.text || '').then(v => { if (v === null) return; it.data.text = v; saveHome(h); renderHome(); });

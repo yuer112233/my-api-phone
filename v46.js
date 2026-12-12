@@ -191,7 +191,7 @@
      *      MCP 应用 = 查岗 / 工具 / 一起听      日常 = 其余的全部 + 原来「生活」里的早安晚安等
      * ===================================================================== */
     const LIFE = ['state', 'plan', 'care', 'days', 'vow', 'mail', 'diary', 'cart', 'notes', 'miss'];
-    const HUB = ['peek', 'tools', 'together'];
+    const HUB = ['peek', 'tools'];
     const NAME = { state: '状态', plan: '日程', care: '陪伴 · 专注', days: '纪念日', vow: '约定', mail: '信箱', diary: '日记', cart: '购物车', notes: '小本本', miss: '想念', peek: '查岗', tools: '工具', together: '一起听' };
     let opening = false, pendingMode = null;
     const appEl = () => $('mcpApp');
@@ -257,7 +257,7 @@
         const cards = [
             ['peek', 'eye', '查岗', '看 TA 在干嘛、看 TA 的手机、登录 TA 的账号，也可以让 TA 翻你的手机。会用到电量、网络、天气这些设备接口。'],
             ['tools', 'tools', '工具', '让 TA 在聊天里自己查天气、记日程、写小本本；还可以接入外部 MCP 服务。'],
-            ['together', 'music', '一起听', '和 TA 一起听歌 / 看视频，TA 能感知歌词和进度；可接网易云。']
+            ['musicapp', 'music', '音乐', '打开音乐 App：搜歌、歌单、歌词，还能和 TA 一起听。桌面上也有图标。']
         ];
         box.innerHTML = '<p class="hub-lead">所有需要「接口」或外部服务的功能都收在这里：设备状态、外部 MCP 服务、音乐。</p>' + hubChips()
             + cards.map((c) => '<div class="hub-card" data-tab="' + c[0] + '"><div class="hub-ic">' + svg(IC[c[1]]) + '</div><div class="hub-mid"><b>' + c[2] + '</b><p>' + c[3] + '</p></div><span class="hub-chev">›</span></div>').join('')
@@ -411,7 +411,7 @@
             const t = e.target.closest('.lf-tile'); if (!t) return;
             if (t.dataset.kind === 'tab') setMcpTab(t.dataset.id); else lifeAction(t.dataset.id);
         });
-        hub.addEventListener('click', (e) => { const c = e.target.closest('.hub-card'); if (c) setMcpTab(c.dataset.tab); });
+        hub.addEventListener('click', (e) => { const c = e.target.closest('.hub-card'); if (!c) return; if (c.dataset.tab === 'musicapp') { if (window.MusicApp) window.MusicApp.open(); return; } setMcpTab(c.dataset.tab); });
         const sel = $('mcpCharSelect'); if (sel) sel.addEventListener('change', () => setTimeout(() => { if (!a.classList.contains('mcp-sub')) renderLife(); }, 60));
         if (window.MutationObserver) new MutationObserver(() => { if (!a.classList.contains('hidden') && !a.classList.contains('mcp-sub') && !opening) { renderLife(); renderHub(); } }).observe(a, { attributes: true, attributeFilter: ['class'] });
         setInterval(() => { if (!a.classList.contains('hidden') && !a.classList.contains('mcp-sub') && !document.hidden) { renderLife(); renderHub(); } }, 30000);
