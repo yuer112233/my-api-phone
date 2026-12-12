@@ -45,6 +45,7 @@
         '· Kin.sfx("click"|"pop"|"coin"|"win"|"lose") 音效，Kin.beep(频率,时长,波形) 发声。',
         '· Kin.accent("#色值") 给作品定主色，Kin.env() 取屏幕尺寸。',
         '· Kin.char() 当前邀请的角色（可能为 null），Kin.ask("一句话") 让 TA 回一句，Kin.played({title,detail}) 记下一起玩过什么。',
+        '· Kin.act({scene:"当前局面", options:["可选行动A","可选行动B"]}) 让 TA 以玩家身份参与游戏：TA 会结合自己的人设做出这一轮行动，返回 {say:"TA说的台词", action:"TA的行动"}。一旦有角色在场，凡是能互动的游戏（对战、协作、接龙、猜谜、养成……）每回合都要用 act 让 TA 真的下场玩，而不是只让 TA 旁观点评。',
         '好的作品应当真的用上一两样：点按 Kin.haptic + Kin.sfx，成绩用 Kin.store，赢了 Kin.confetti。',
         '',
         '【这台手机的常识（用户问到时照着说）】',
@@ -160,6 +161,7 @@
         'char:function(){return sendT("kchar",null,8000)},',
         'invite:function(){return sendT("kinvite",null,120000)},',
         'ask:function(t,temp){return sendT("kask",{t:String(t==null?"":t),temp:temp},60000)},',
+        'act:function(o){return sendT("kact",o||{},60000)},',
         'remember:function(t,o){o=o||{};return sendT("kremember",{t:String(t==null?"":t),room:o.room||"bedroom",importance:o.importance||6},20000)},',
         'played:function(o){return sendT("kplayed",o||{},20000)},',
         'on:function(evt,fn){(handlers[evt]=handlers[evt]||[]).push(fn)},',
@@ -306,7 +308,7 @@
         v.classList.remove('hidden');
         if (v.dataset.cid === c.id && $('mkVLSay')) return;
         v.dataset.cid = c.id;
-        v.innerHTML = '<div class="mk-vl-head"><b>' + esc(c.name || 'TA') + '</b><button type="button" id="mkVLSay">让 TA 说一句</button></div><div class="mk-vl-txt" id="mkVLTxt"></div>';
+        v.innerHTML = '<div class="mk-vl-head"><b>' + esc(c.name || 'TA') + '</b><button type="button" id="mkVLSay">让 TA 行动</button></div><div class="mk-vl-txt" id="mkVLTxt"></div>';
         $('mkVLSay').onclick = vLayerSay;
     }
     function vLayerSay() {
@@ -315,12 +317,16 @@
         const title = (($('mkVTitle') && $('mkVTitle').textContent) || '这个小应用').trim();
         if (txt) txt.textContent = 'TA 正在想…';
         if (b) b.disabled = true;
-        callPersona(c.id, '你正和 TA 一起玩「' + title + '」。说一句符合你人设的话：可以点评、加油、调侃或撒娇，40 字以内，口语。只输出这句话。', 0.95)
-            .then(t => {
-                const s = String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
-                if (txt) txt.textContent = s || '……';
+        appAct({ title: title, scene: '游戏刚开始或进行中，轮到你出手了，展示一下你的风格。' })
+            .then(r => {
+                if (txt) {
+                    const say = r && r.say ? r.say : '';
+                    const act = r && r.action ? '（' + r.action + '）' : '';
+                    const s = (say + ' ' + act).trim();
+                    txt.textContent = s || '……';
+                }
             })
-            .catch(() => { if (txt) txt.textContent = '这次没说出来，再试一次？'; })
+            .catch(() => { if (txt) txt.textContent = '这次没反应，再试一次？'; })
             .then(() => { if (b) b.disabled = false; });
     }
     function pickChar() {
@@ -341,6 +347,27 @@
                 });
             }, () => { if (!done) res(null); });
         });
+    }
+    function appAct(arg) {
+        const c = invitedChar(); if (!c) return Promise.resolve(null);
+        const title = String((arg && arg.title) || (($('mkVTitle') && $('mkVTitle').textContent) || '')).slice(0, 40);
+        const scene = String((arg && arg.scene) || '').slice(0, 1500);
+        const opts = Array.isArray(arg && arg.options) ? arg.options.filter(x => x).map(x => String(x).slice(0, 120)).slice(0, 6) : [];
+        if (!scene) return Promise.resolve(null);
+        const prompt = '我们正在玩「' + title + '」。你是这场游戏里的玩家之一（不是旁观者），请以你的性格真的下场参与。\n'
+            + '当前局面：' + scene + '\n'
+            + (opts.length ? '可选行动：\n' + opts.map((o, i) => (i + 1) + '. ' + o).join('\n') + '\n' : '')
+            + '请严格输出 JSON（不要多余文字）：{"say":"你这一轮说的一句话，符合你的人设，30字以内","action":"你这一轮做出的行动，20字以内"}';
+        return callPersona(c.id, prompt, 0.95)
+            .then(t => {
+                const m = /\{[\s\S]*\}/.exec(String(t || ''));
+                if (!m) return { say: String(t || '').trim().slice(0, 60), action: '' };
+                try {
+                    const j = JSON.parse(m[0]);
+                    return { say: String(j.say || '').slice(0, 80), action: String(j.action || '').slice(0, 50) };
+                } catch (e) { return { say: '', action: '' }; }
+            })
+            .catch(() => null);
     }
     function appAsk(arg) {
         const c = invitedChar(); if (!c) return Promise.resolve('');
@@ -380,6 +407,7 @@
         if (cmd === 'kchar') { kinReply(win, rid, charInfo()); return; }
         if (cmd === 'kinvite') { pickChar().then(() => { updateVBar(); kinReply(win, rid, charInfo()); }); return; }
         if (cmd === 'kask') { appAsk(a).then(t => kinReply(win, rid, t)); return; }
+        if (cmd === 'kact') { appAct(a).then(t => kinReply(win, rid, t)); return; }
         if (cmd === 'kremember') { appRemember(a).then(ok => kinReply(win, rid, ok)); return; }
         if (cmd === 'kplayed') { appPlayed(a).then(ok => kinReply(win, rid, ok)); return; }
         if (cmd === 'sget') out = Object.prototype.hasOwnProperty.call(o, String(a)) ? String(o[String(a)]) : null;
