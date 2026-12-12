@@ -754,7 +754,7 @@ setTimeout(() => {
 }, 500);
 
 // ---------- 6. 界面切换 ----------
-const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio', 'music', 'taPhone'];
+const allApps = ['tarot', 'chat', 'chatRoom', 'chatDetail', 'contacts', 'contactDetail', 'character', 'takeout', 'peek', 'mcp', 'worldbook', 'shopping', 'intimate', 'games', 'toolkit', 'theme', 'settings', 'groupPick', 'groupDetail', 'chatSearch', 'nest', 'homeEdit', 'period', 'flight', 'radio', 'music', 'taPhone', 'workshop'];
 
 function openApp(appName, fromPop) {
     document.getElementById('desktop').classList.add('hidden');
@@ -5532,6 +5532,7 @@ const HOME_APPS = [
     { id: 'radio', name: '深夜电台', cls: 'radio-icon', face: '( ˘ ³˘)', go: () => openApp('radio') },
     { id: 'music', name: '音乐', cls: 'music-icon', face: '( ˘ ³˘)', go: () => (window.MusicApp ? window.MusicApp.open() : openApp('music')) },
     { id: 'taPhone', name: '查手机', cls: 'taphone-icon', face: '(◕‿◕)', go: () => (window.TaPhone ? window.TaPhone.open() : openApp('taPhone')) },
+    { id: 'workshop', name: '工坊', cls: 'workshop-icon', face: '🧰', go: () => (window.Workshop ? window.Workshop.open() : openApp('workshop')) },
     { id: 'worldbook', name: '世界书', cls: 'worldbook-icon', face: '(◕ᴗ◕✿)', go: () => openWorldbook('home') },
     { id: 'theme', name: '主题', cls: 'theme-icon', face: '(灬╹ω╹灬)', go: () => openApp('theme') },
     { id: 'settings', name: '设置', cls: 'settings-icon', face: '(・ω・)ゞ', go: () => openApp('settings') }
@@ -5572,7 +5573,7 @@ function wxGlyph(code) {
 }
 function homeStyleOf(kind) { return store.getItem(kind === 'icon' ? 'homeIconStyle' : 'homeWidgetStyle') || 'glass'; }
 // 第一页（情侣卡片 + 常用 12 个）；其余应用默认放第二页。按应用 id 判断，和脚本加载先后无关
-const HOME_PAGE0 = ['tarot', 'takeout', 'shopping', 'nest', 'homeland', 'games', 'period', 'toolkit', 'worldbook', 'theme', 'music', 'taPhone'];
+const HOME_PAGE0 = ['tarot', 'takeout', 'shopping', 'nest', 'homeland', 'games', 'period', 'toolkit', 'worldbook', 'theme', 'music', 'taPhone', 'workshop'];
 const HOME_GONE = ['flight', 'swap']; // 已并进「心动小游戏」/「TA的生活 → 查岗」，桌面不再单独放图标
 const homePageOfApp = (id) => HOME_PAGE0.indexOf(id) >= 0 ? 0 : 1;
 function homeDefault() {
